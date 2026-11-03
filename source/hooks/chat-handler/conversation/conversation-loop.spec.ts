@@ -2163,6 +2163,72 @@ test.serial('processAssistantResponse - a synthetic diagnostics prompt does not 
 	);
 });
 // ============================================================================
+// Completion gate
+// ============================================================================
+
+// A model that runs the given tool calls one per turn, then answers with text
+// on every later turn. Records the last message of each chat call.
+const scriptedToolClient = (calls: ToolCall[], seen: string[]) => {
+	let turn = 0;
+	return {
+		chat: async (messages: Message[]): Promise<LLMChatResponse> => {
+			seen.push(messages.at(-1)?.content ?? '');
+			const toolCall = calls[turn++];
+			return {
+				choices: [
+					{
+						message: toolCall
+							? {role: 'assistant', content: '', tool_calls: [toolCall]}
+							: {role: 'assistant', content: 'All done.'},
+					},
+				],
+				toolsDisabled: false,
+			};
+		},
+	};
+};
+
+const gateParams = (client: unknown) =>
+	createDefaultParams({
+		client,
+		developmentMode: 'yolo',
+		toolManager: createMockToolManager({
+			tools: ['write_file', 'execute_bash'],
+			needsApproval: false,
+		}),
+	});
+
+test.serial('processAssistantResponse - an edit without a test run is sent back once', async t => {
+	const seen: string[] = [];
+	const client = scriptedToolClient(
+		[{id: 'w1', function: {name: 'write_file', arguments: {path: 'a.py'}}}],
+		seen,
+	);
+	await processAssistantResponse(gateParams(client));
+	t.is(seen.length, 3, 'edit turn, answer turn, then the nudged turn');
+	t.true(seen[2]?.includes('have not run the tests'));
+});
+
+test.serial('processAssistantResponse - a test run after the edit ends the turn normally', async t => {
+	const seen: string[] = [];
+	const client = scriptedToolClient(
+		[
+			{id: 'w1', function: {name: 'write_file', arguments: {path: 'a.py'}}},
+			{
+				id: 'b1',
+				function: {
+					name: 'execute_bash',
+					arguments: {command: 'python3 -m unittest discover -s tests'},
+				},
+			},
+		],
+		seen,
+	);
+	await processAssistantResponse(gateParams(client));
+	t.is(seen.length, 3, 'edit turn, test turn, answer turn, and no nudge');
+});
+
+// ============================================================================
 // Configurable Retry Limits (issue #897)
 // ============================================================================
 

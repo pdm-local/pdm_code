@@ -62,6 +62,12 @@ import {
 import {computeToolCallSignature} from '../utils/tool-signature';
 import {buildAutoDiagnosticsMessage} from './auto-diagnostics';
 import {
+	type CompletionGate,
+	createCompletionGate,
+	observeCompletionTool,
+	takeCompletionNudge,
+} from './completion-gate';
+import {
 	displayExecutedTool,
 	executeApprovedTool,
 	executeToolsDirectly,
@@ -142,6 +148,10 @@ interface ProcessAssistantResponseParams {
 	// continuation, so user-facing counts report the true repetition streak.
 	repeatedToolCallTotal?: number;
 	walkthroughLifecycle?: WalkthroughLifecycle;
+	// What the loop checks before it lets a turn end: open tasks and edits
+	// not followed by a test run. Built once per user turn, threaded through
+	// every recursion like walkthroughLifecycle.
+	completionGate?: CompletionGate;
 }
 
 // Module-level flag: show XML fallback notice only once per process lifetime.
@@ -220,6 +230,7 @@ export const processAssistantResponse = async (
 	} = params;
 	const walkthroughLifecycle =
 		params.walkthroughLifecycle ?? createWalkthroughLifecycle(messages);
+	const completionGate = params.completionGate ?? createCompletionGate();
 
 	const startTime = conversationStartTime ?? Date.now();
 
@@ -517,6 +528,7 @@ export const processAssistantResponse = async (
 			repeatedToolCallCount: 0,
 			repeatedToolCallTotal: 0,
 			walkthroughLifecycle,
+			completionGate,
 		});
 		return;
 	}
@@ -841,6 +853,7 @@ export const processAssistantResponse = async (
 			repeatedToolCallCount: repeatedCountForNextTurn,
 			repeatedToolCallTotal: currentRepeatedTotal,
 			walkthroughLifecycle,
+			completionGate,
 		});
 		return;
 	}
@@ -952,6 +965,7 @@ export const processAssistantResponse = async (
 					const toolCall = autoTools[index];
 					if (toolCall) {
 						observeSuccessfulLifecycleTool(walkthroughLifecycle, toolCall);
+						observeCompletionTool(completionGate, toolCall);
 					}
 				}
 			}
@@ -1043,6 +1057,7 @@ export const processAssistantResponse = async (
 				if (!execution.result.isError) {
 					onToolExecuted?.(execution.result.name);
 					observeSuccessfulLifecycleTool(walkthroughLifecycle, toolCall);
+					observeCompletionTool(completionGate, toolCall);
 				}
 				await displayExecutedTool(
 					execution,
@@ -1100,6 +1115,7 @@ export const processAssistantResponse = async (
 				repeatedToolCallCount: repeatedCountForNextTurn,
 				repeatedToolCallTotal: currentRepeatedTotal,
 				walkthroughLifecycle,
+				completionGate,
 			});
 			return;
 		}
@@ -1164,6 +1180,7 @@ export const processAssistantResponse = async (
 						repeatedToolCallCount: 0,
 						repeatedToolCallTotal: 0,
 						walkthroughLifecycle,
+						completionGate,
 					});
 					return;
 				} catch (_err) {
@@ -1251,6 +1268,7 @@ export const processAssistantResponse = async (
 			repeatedToolCallCount: 0,
 			repeatedToolCallTotal: 0,
 			walkthroughLifecycle,
+			completionGate,
 		});
 		return;
 	}
@@ -1280,6 +1298,43 @@ export const processAssistantResponse = async (
 				lastToolSignature: undefined,
 				repeatedToolCallCount: 0,
 				walkthroughLifecycle,
+				completionGate,
+			});
+			return;
+		}
+
+		// The completion gate: unfinished tasks or untested edits send the
+		// model back to work instead of ending the turn. Skipped when the
+		// user cancelled.
+		const completionNudge = controller.signal.aborted
+			? null
+			: takeCompletionNudge(completionGate, await loadTasks(sessionId));
+		if (completionNudge) {
+			const messagesWithNudge = [...updatedMessages, completionNudge.message];
+			setMessages(messagesWithNudge);
+			await flushAll();
+			addToChatQueue(
+				<InfoMessage
+					key={generateKey('completion-gate')}
+					message={
+						completionNudge.reason === 'open-tasks'
+							? 'Tasks still open: continuing.'
+							: 'Files changed since the last test run: asking for one.'
+					}
+					hideBox={true}
+				/>,
+			);
+			await processAssistantResponse({
+				...params,
+				abortController: controller,
+				messages: messagesWithNudge,
+				conversationStartTime: startTime,
+				emptyTurnCount: 0,
+				malformedRetryCount: 0,
+				lastToolSignature: undefined,
+				repeatedToolCallCount: 0,
+				walkthroughLifecycle,
+				completionGate,
 			});
 			return;
 		}

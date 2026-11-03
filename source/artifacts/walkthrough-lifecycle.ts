@@ -1,4 +1,5 @@
 import {isAutoDiagnosticsMessage} from '@/hooks/chat-handler/conversation/auto-diagnostics';
+import {isInternalCompletionMessage} from '@/hooks/chat-handler/conversation/completion-gate';
 import type {Message, ToolCall} from '@/types/core';
 import {isApprovedPlanMessage} from './approved-plan';
 
@@ -80,9 +81,14 @@ export function takeWalkthroughFallback(
 	};
 }
 
+/**
+ * True for a nudge the loop sends itself: the walkthrough fallback or a
+ * completion-gate nudge. Saved sessions, resumes and history skip these.
+ */
 export function isInternalWalkthroughMessage(message: Message): boolean {
 	return (
-		message.role === 'user' &&
-		message.content.startsWith(INTERNAL_WALKTHROUGH_PREFIX)
+		isInternalCompletionMessage(message) ||
+		(message.role === 'user' &&
+			message.content.startsWith(INTERNAL_WALKTHROUGH_PREFIX))
 	);
 }

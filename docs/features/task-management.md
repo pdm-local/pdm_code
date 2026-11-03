@@ -35,6 +35,15 @@ Break this feature into tasks and work through them one by one.
 
 The AI will create a task list, mark tasks as in-progress or complete as it works, and keep the list updated. Completed tasks are left in place so the session keeps a record of what was done; the AI only clears the list if you ask it to.
 
+## Finishing the Work
+
+Before the AI ends a turn, PDM Code checks two things and sends it back to work if either fails:
+
+- **Open tasks.** If the AI used `write_tasks` this turn and the list still has `pending` or `in_progress` tasks, it is told which ones are open and continues. This happens at most 3 times per turn, so a model that cannot finish still stops. Tasks left over from an earlier turn never hold up an unrelated question.
+- **Untested edits.** If files were changed and no test command (`pytest`, `unittest`, `pnpm test`, `go test`, `cargo test` and the like) ran after the last change, the AI is asked once to run the tests and report the real result, or to say the project has none.
+
+These prompts are internal: they are not saved with the session. When a folder has a README, AGENTS.md or TASKS file with numbered steps, the AI is told to read it first and make one task per step, so the open-task check covers the whole job.
+
 ## Storage
 
 Task state belongs to the session, not to your project directory.

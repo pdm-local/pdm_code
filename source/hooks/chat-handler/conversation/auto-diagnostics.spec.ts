@@ -396,7 +396,9 @@ test.serial('processAssistantResponse auto-runs diagnostics after successful wri
 		'lsp_get_diagnostics',
 	]);
 
-	t.is(result.chatCallCount, 2);
+	// Edit turn, answer turn, then the completion gate's one "run the tests"
+	// turn: the scenario edits a file and never runs a test command.
+	t.is(result.chatCallCount, 3);
 	t.is(result.editCalls, 1);
 	t.is(result.diagnosticsCalls, 1);
 	const automaticDiagnosticsMessage = result.secondChatMessages.find(
@@ -418,7 +420,9 @@ test.serial('processAssistantResponse auto-runs diagnostics after successful str
 		'lsp_get_diagnostics',
 	]);
 
-	t.is(result.chatCallCount, 2);
+	// Edit turn, answer turn, then the completion gate's one "run the tests"
+	// turn: the scenario edits a file and never runs a test command.
+	t.is(result.chatCallCount, 3);
 	t.is(result.editCalls, 1);
 	t.is(result.diagnosticsCalls, 1);
 	t.true(
@@ -436,7 +440,9 @@ test.serial('processAssistantResponse skips auto diagnostics when diagnostics to
 		'write_file',
 	]);
 
-	t.is(result.chatCallCount, 2);
+	// Edit turn, answer turn, then the completion gate's one "run the tests"
+	// turn: the scenario edits a file and never runs a test command.
+	t.is(result.chatCallCount, 3);
 	t.is(result.editCalls, 1);
 	t.is(result.diagnosticsCalls, 0);
 	t.false(
