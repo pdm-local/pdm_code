@@ -2,7 +2,7 @@
 
 # 1.30.0
 
-- The agent no longer stops halfway through a multi-step job. Before a turn ends, PDM Code sends the model back if the task list it worked this turn still has open tasks (named in the prompt, at most 3 times per turn), or if it changed files without running the tests since. The prompts now also tell it to plan from a README, AGENTS.md or TASKS file's numbered steps, to run the tests before finishing, and to treat code that disagrees with its own docstring as a bug even when tests pass.
+- The agent no longer stops halfway through a multi-step job. Before a turn ends, PDM Code sends the model back if the task list it worked this turn still has open tasks (named in the prompt, at most 3 times per turn), if its reply ends by announcing a next step it never took ("Let me fix them.") with no tool call, or if it changed files without running the tests since. The prompts now also tell it to plan from a README, AGENTS.md or TASKS file's numbered steps, to run the tests before finishing, and to treat code that disagrees with its own docstring as a bug even when tests pass.
 - Added first-class provider template for Groq to the setup wizard.
 - Added first-class provider template for OrcaRouter to the setup wizard.
 - Added a /commit slash command that generates Conventional Commit messages from staged Git diffs using the active LLM client. Thanks to @DeepamJha. Closes #757.

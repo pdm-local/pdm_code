@@ -2198,6 +2198,36 @@ const gateParams = (client: unknown) =>
 		}),
 	});
 
+test.serial('processAssistantResponse - a reply that announces a step but calls no tool is sent back', async t => {
+	// The exact way qwen3.6 ended a benchmark run: read files, ran tests,
+	// then promised to fix things and stopped with no tool call.
+	const seen: string[] = [];
+	let turn = 0;
+	const client = {
+		chat: async (messages: Message[]): Promise<LLMChatResponse> => {
+			seen.push(messages.at(-1)?.content ?? '');
+			turn++;
+			return {
+				choices: [
+					{
+						message: {
+							role: 'assistant',
+							content:
+								turn === 1
+									? 'Now I have a clear picture of all the bugs. Let me create a task list and fix them systematically.'
+									: 'All bugs fixed.',
+						},
+					},
+				],
+				toolsDisabled: false,
+			};
+		},
+	};
+	await processAssistantResponse(createDefaultParams({client}));
+	t.is(seen.length, 2, 'the announcing reply, then the nudged turn');
+	t.true(seen[1]?.includes('made no tool call'));
+});
+
 test.serial('processAssistantResponse - an edit without a test run is sent back once', async t => {
 	const seen: string[] = [];
 	const client = scriptedToolClient(

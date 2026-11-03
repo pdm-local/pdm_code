@@ -3,9 +3,11 @@ import {isInternalWalkthroughMessage} from '@/artifacts/walkthrough-lifecycle';
 import type {Task, TaskStatus} from '@/tools/tasks/types';
 import type {ToolCall} from '@/types/core';
 import {
+	announcesNextStep,
 	createCompletionGate,
 	isInternalCompletionMessage,
 	isTestCommand,
+	MAX_ANNOUNCED_NUDGES,
 	MAX_OPEN_TASK_NUDGES,
 	observeCompletionTool,
 	takeCompletionNudge,
@@ -129,4 +131,42 @@ test('nudges are internal messages that sessions skip', t => {
 	t.true(isInternalCompletionMessage(nudge!.message));
 	t.true(isInternalWalkthroughMessage(nudge!.message));
 	t.false(isInternalCompletionMessage({role: 'user', content: 'hi'}));
+});
+
+// The reply qwen3.6 ended a run on, having made no tool call.
+const QWEN_STOP =
+	'Now I have a clear picture of all the bugs. Let me create a task list and fix them systematically.';
+
+test('announcesNextStep catches a promised step that was never taken', t => {
+	for (const text of [
+		QWEN_STOP,
+		"I'll fix the date parser next.",
+		'Let me run the existing tests first to see what fails:',
+		'Next I will add the --since option.',
+		'The catalog is fixed. Now I need to update cart.py.',
+	]) {
+		t.true(announcesNextStep(text), text);
+	}
+});
+
+test('announcesNextStep lets a real ending through', t => {
+	for (const text of [
+		'',
+		'All 53 tests pass. FIXES.md lists the 20 bugs.',
+		'Let me create a plan. Done: all tests pass and the report runs.',
+		'Should I also add type hints?',
+		'Let me know if you want the CLI changed too.',
+	]) {
+		t.false(announcesNextStep(text), text);
+	}
+});
+
+test('an announced step without a tool call sends the model back, capped', t => {
+	const gate = createCompletionGate();
+	for (let i = 0; i < MAX_ANNOUNCED_NUDGES; i++) {
+		const nudge = takeCompletionNudge(gate, [], QWEN_STOP);
+		t.is(nudge?.reason, 'announced-action');
+		t.true(nudge?.message.content.includes('made no tool call'));
+	}
+	t.is(takeCompletionNudge(gate, [], QWEN_STOP), null);
 });

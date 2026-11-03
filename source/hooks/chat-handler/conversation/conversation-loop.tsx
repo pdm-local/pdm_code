@@ -63,6 +63,7 @@ import {computeToolCallSignature} from '../utils/tool-signature';
 import {buildAutoDiagnosticsMessage} from './auto-diagnostics';
 import {
 	type CompletionGate,
+	type CompletionNudge,
 	createCompletionGate,
 	observeCompletionTool,
 	takeCompletionNudge,
@@ -153,6 +154,13 @@ interface ProcessAssistantResponseParams {
 	// every recursion like walkthroughLifecycle.
 	completionGate?: CompletionGate;
 }
+
+// The one-line notice shown when the completion gate sends the model back.
+const COMPLETION_NOTICE: Record<CompletionNudge['reason'], string> = {
+	'open-tasks': 'Tasks still open: continuing.',
+	'announced-action': 'Announced a step without doing it: continuing.',
+	'untested-edits': 'Files changed since the last test run: asking for one.',
+};
 
 // Module-level flag: show XML fallback notice only once per process lifetime.
 let hasShownFallbackNotice = false;
@@ -1308,7 +1316,11 @@ export const processAssistantResponse = async (
 		// user cancelled.
 		const completionNudge = controller.signal.aborted
 			? null
-			: takeCompletionNudge(completionGate, await loadTasks(sessionId));
+			: takeCompletionNudge(
+					completionGate,
+					await loadTasks(sessionId),
+					cleanedContent,
+				);
 		if (completionNudge) {
 			const messagesWithNudge = [...updatedMessages, completionNudge.message];
 			setMessages(messagesWithNudge);
@@ -1316,11 +1328,7 @@ export const processAssistantResponse = async (
 			addToChatQueue(
 				<InfoMessage
 					key={generateKey('completion-gate')}
-					message={
-						completionNudge.reason === 'open-tasks'
-							? 'Tasks still open: continuing.'
-							: 'Files changed since the last test run: asking for one.'
-					}
+					message={COMPLETION_NOTICE[completionNudge.reason]}
 					hideBox={true}
 				/>,
 			);

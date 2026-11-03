@@ -16,6 +16,9 @@ import type {Message, ToolCall} from '@/types/core';
  *   never block an unrelated question. Capped at
  *   MAX_OPEN_TASK_NUDGES per user turn, so a model that will not or cannot
  *   finish still stops.
+ * - announced action: the reply ends by announcing a next step ("Let me
+ *   create a task list and fix them.") but made no tool call, so nothing
+ *   happens. Local models do this often. Capped at MAX_ANNOUNCED_NUDGES.
  * - untested edits: files were changed and no test command ran after the
  *   last change. Asked once per user turn.
  *
@@ -27,6 +30,14 @@ const INTERNAL_COMPLETION_PREFIX = '<pdm-internal-completion>';
 const INTERNAL_COMPLETION_SUFFIX = '</pdm-internal-completion>';
 
 export const MAX_OPEN_TASK_NUDGES = 3;
+export const MAX_ANNOUNCED_NUDGES = 3;
+
+// "Let me ...", "I'll ...", "Now I will ...": a promise of a next step. Only
+// the last sentence counts, so a summary that mentions what was done earlier
+// does not trip it. "Let me know" is a sign-off, not a step.
+const NEXT_STEP =
+	/\b(let me|let's|i'll|i will|i'm going to|i am going to|i need to|next,? i)\b/i;
+const SIGN_OFF = /\blet me know\b/i;
 
 const EDIT_TOOLS = new Set([
 	'write_file',
@@ -45,6 +56,7 @@ export interface CompletionGate {
 	editedSinceTests: boolean;
 	testNudgeSent: boolean;
 	openTaskNudges: number;
+	announcedNudges: number;
 }
 
 export function createCompletionGate(): CompletionGate {
@@ -53,11 +65,26 @@ export function createCompletionGate(): CompletionGate {
 		editedSinceTests: false,
 		testNudgeSent: false,
 		openTaskNudges: 0,
+		announcedNudges: 0,
 	};
 }
 
 export function isTestCommand(command: string): boolean {
 	return TEST_COMMAND.test(command);
+}
+
+/**
+ * True when a reply ends by announcing a step it has not taken: the last
+ * sentence promises an action, or the reply ends with a colon. A question
+ * to the user is a real stop.
+ */
+export function announcesNextStep(text: string): boolean {
+	const trimmed = text.trim();
+	if (!trimmed || trimmed.endsWith('?')) return false;
+	if (trimmed.endsWith(':')) return true;
+	const sentences = trimmed.split(/(?<=[.!])\s+/);
+	const last = sentences.at(-1) ?? '';
+	return NEXT_STEP.test(last) && !SIGN_OFF.test(last);
 }
 
 /** Record a tool call that succeeded. */
@@ -90,18 +117,20 @@ function internal(text: string): Message {
 }
 
 export interface CompletionNudge {
-	reason: 'open-tasks' | 'untested-edits';
+	reason: 'open-tasks' | 'announced-action' | 'untested-edits';
 	message: Message;
 }
 
 /**
  * The nudge the model gets instead of ending its turn, or null to let it end.
  * Open tasks come first: finishing the work matters more than testing a part
- * of it. Mutates the gate's counters.
+ * of it. `finalText` is the reply that would end the turn. Mutates the gate's
+ * counters.
  */
 export function takeCompletionNudge(
 	gate: CompletionGate,
 	tasks: Task[],
+	finalText = '',
 ): CompletionNudge | null {
 	const open = tasks.filter(task => task.status !== 'completed');
 	if (
@@ -119,6 +148,19 @@ export function takeCompletionNudge(
 				`Your task list still has ${open.length} unfinished task(s):\n${list}\n\n` +
 					'Do not stop yet. Continue with the next unfinished task now, using tools, and mark each one completed with write_tasks when it is done. ' +
 					'If a task truly cannot be done, mark it completed and say why in your final answer.',
+			),
+		};
+	}
+	if (
+		gate.announcedNudges < MAX_ANNOUNCED_NUDGES &&
+		announcesNextStep(finalText)
+	) {
+		gate.announcedNudges++;
+		return {
+			reason: 'announced-action',
+			message: internal(
+				'You described your next step but made no tool call, so nothing happened and your turn would end here. ' +
+					'Do that step now by calling the tool. If you are actually finished, reply with only your final answer.',
 			),
 		};
 	}
