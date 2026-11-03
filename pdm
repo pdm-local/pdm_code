@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Run PDM Code straight from a clone: `./pdm` the first time, `pdm` after that.
+#
+# Every run, before starting the app:
+#   - installs dependencies when node_modules is missing or older than the lockfile,
+#   - builds when dist/cli.js is missing or older than anything in source/,
+# so a fresh clone and a `git pull` both just work.
+#
+# The first run also links this script as `pdm` in ~/.local/bin (PDM_BIN_DIR
+# overrides the folder, PDM_NO_LINK=1 skips it), so later runs need no path.
+# Nothing is linked when another `pdm` is already on PATH (a launcher of your
+# own, or Python's unrelated PDM): run this script by its path instead.
+#
+# With no model provider configured, PDM Code opens its setup wizard: which
+# device runs the model server (this one, another machine by IP, or a device
+# found on Tailscale), then which models to use.
+set -euo pipefail
+
+say() { printf 'pdm: %s\n' "$*" >&2; }
+die() { say "$*"; exit 1; }
+
+self=$(readlink -f "${BASH_SOURCE[0]}")
+repo=$(dirname "$self")
+
+command -v node >/dev/null || die "Node.js 22 or newer is needed: https://nodejs.org (or your package manager)"
+node_major=$(node -p 'process.versions.node.split(".")[0]')
+(( node_major >= 22 )) || die "Node.js $(node --version) is too old: 22 or newer is needed"
+
+# pnpm: the one on PATH, else Corepack (ships with Node up to 24), else npx.
+pnpm_cmd() {
+	if command -v pnpm >/dev/null; then pnpm "$@"
+	elif command -v corepack >/dev/null; then COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm "$@"
+	else npx --yes pnpm@11.0.9 "$@"
+	fi
+}
+
+newer_than() { # newer_than TARGET PATH...: true when TARGET is missing or older than any PATH
+	local target="$1"; shift
+	[[ -e "$target" ]] || return 0
+	[[ -n "$(find "$@" -newer "$target" -print -quit 2>/dev/null)" ]]
+}
+
+(
+	cd "$repo"
+	if newer_than node_modules/.modules.yaml package.json pnpm-lock.yaml; then
+		say "installing dependencies (first run or after a pull)..."
+		pnpm_cmd install --frozen-lockfile >&2
+	fi
+	if newer_than dist/cli.js source package.json tsconfig.json; then
+		say "building..."
+		pnpm_cmd run build >&2
+	fi
+)
+
+if [[ "${PDM_NO_LINK:-}" != 1 ]]; then
+	bin_dir="${PDM_BIN_DIR:-$HOME/.local/bin}"
+	link="$bin_dir/pdm"
+	on_path=$(command -v pdm || true)
+	if [[ -n "$on_path" && "$(readlink -f "$on_path")" != "$self" ]]; then
+		: # another `pdm` is already on PATH (a launcher, or Python's PDM): leave it be
+	elif [[ ! -e "$link" && ! -L "$link" ]]; then
+		mkdir -p "$bin_dir"
+		ln -s "$self" "$link"
+		say "linked $link: from now on just type 'pdm'"
+		case ":$PATH:" in
+			*":$bin_dir:"*) ;;
+			*) say "add $bin_dir to your PATH first: echo 'export PATH=\"$bin_dir:\$PATH\"' >> ~/.bashrc && source ~/.bashrc" ;;
+		esac
+	fi
+fi
+
+exec node "$repo/dist/cli.js" "$@"

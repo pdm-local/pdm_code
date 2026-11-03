@@ -38,29 +38,32 @@ whether the model is running on your GPU or in a datacentre.
 
 ## Install
 
-There is no package registry release. Build it from source:
+There is no package registry release. You need Node.js 22 or newer; then:
 
 ```bash
 git clone https://github.com/pdm-local/pdm_code.git
 cd pdm_code
-pnpm install
-pnpm build
+./pdm
 ```
 
-`pnpm` comes with Node 22 through Corepack. If it isn't found, run `corepack enable`
-once.
+The first `./pdm` installs the dependencies, builds, and links itself as `pdm` in
+`~/.local/bin`, so from then on `pdm` works from any folder. If that folder is not on
+your `PATH` yet, it prints the one line to add. Every run rebuilds by itself when the
+sources changed, so after a `git pull` you just run `pdm` again. It links nothing when
+another `pdm` is already on your `PATH` (Python's unrelated PDM, for example); run
+`./pdm` by its path then, or set `PDM_BIN_DIR` to choose the folder.
 
-That produces `dist/cli.js`. To get a `pdm` command on your `PATH`:
+With no model configured yet, the first start opens the setup wizard: it asks which
+device runs the model server (this one, another machine by its IP address, or one it
+finds on your Tailscale network), checks that the server answers, and lets you pick the
+models. `/settings providers` reopens it later.
 
-```bash
-pnpm link --global
-```
+By hand instead: `pnpm install`, `pnpm build`, then `pnpm link --global` or
+`node dist/cli.js`. `pnpm` comes with Node 22 through Corepack; if it isn't found, run
+`corepack enable` once.
 
-Or skip that and run `node dist/cli.js` directly. Either way, re-run `pnpm build` after
-pulling changes, because both run the build in this checkout.
-
-On Windows this works unchanged in PowerShell, `cmd.exe` and Git Bash. Windows and
-Linux are both covered by CI on every commit.
+On Windows, `./pdm` works in Git Bash; in PowerShell or `cmd.exe` use the steps by hand,
+which work unchanged there. Windows and Linux are both covered by CI on every commit.
 
 ## Connecting it to your own Ollama
 
