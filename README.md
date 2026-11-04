@@ -123,7 +123,7 @@ increasing order of permanence:
 pdm --context-max 32k
 
 # 2. Raise Ollama's default for the whole server
-OLLAMA_NUM_CTX=32768 ollama serve
+OLLAMA_CONTEXT_LENGTH=32768 ollama serve
 ```
 
 ```dockerfile

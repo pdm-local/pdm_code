@@ -31,7 +31,7 @@ server, and it handles two things that trip up local models specifically:
   system prompt plus tool schemas run to roughly 26,000 tokens, so the prompt is
   silently truncated, tool definitions arrive half-parsed, and the model answers in
   prose or stalls with no error at all. `--context-max`, a per-provider
-  `contextWindow`, `OLLAMA_NUM_CTX`, or a Modelfile with `num_ctx` set each fix it.
+  `contextWindow`, `OLLAMA_CONTEXT_LENGTH`, or a Modelfile with `num_ctx` set each fix it.
   See [the Ollama provider guide](configuration/providers/ollama.md).
 - **Tool-calling capability.** Advertising the `tools` capability is not the same as
   emitting a usable tool call. `/tune` trims the prompt and the tool set for models

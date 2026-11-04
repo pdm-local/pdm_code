@@ -113,7 +113,7 @@ not report a value, the field is left out rather than guessed.
 By default, Ollama uses a 2048 token context window which is too small for agentic coding. Set the context length as high as your system's memory can handle. Larger context means the model can track more of the conversation history, tool calls, and file contents.
 
 ```bash
-OLLAMA_NUM_CTX=32768 ollama serve
+OLLAMA_CONTEXT_LENGTH=32768 ollama serve
 ```
 
 Or set it permanently in your environment.

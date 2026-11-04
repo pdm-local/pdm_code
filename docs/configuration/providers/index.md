@@ -197,7 +197,7 @@ The `connectionPool` object accepts:
 If you experience the model repeating tool calls or getting into loops (especially with multi-turn conversations), this is often caused by insufficient context length settings in your local AI provider. Set the context length as high as your system's memory can handle: agentic coding conversations need large context to track tool calls, file contents, and conversation history.
 
 - **LM Studio**: Increase "Context Length" in Settings > Model Settings
-- **Ollama**: Set context length with `OLLAMA_NUM_CTX=32768`
+- **Ollama**: Set context length with `OLLAMA_CONTEXT_LENGTH=32768`
 - **llama.cpp**: Use `--ctx-size 32768` or higher when starting the server
 - **vLLM**: Set `--max-model-len 32768` when launching
 
