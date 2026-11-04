@@ -161,7 +161,7 @@ API keys and other config values support environment variable substitution:
 
 ## Timeouts & Connection Pooling
 
-By default, requests timeout after 2 minutes (120,000 ms). For local models that may take longer to respond, you can increase or disable timeouts.
+By default, requests to a hosted API time out after 2 minutes (120,000 ms), and requests to a server you run yourself after 10 minutes (600,000 ms). A server counts as your own when its `baseUrl` is on this machine (`localhost`, `127.0.0.1`) or on your own network: a private address (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`), an address from your mesh VPN (the shared address range Tailscale and similar tools hand out), an IPv6 local address, or a `.local` name. Such a server also needs no API key. For models that take even longer, you can increase or disable timeouts.
 
 It is recommended to set both `requestTimeout` and `socketTimeout` to the same value for consistent behavior. Set both to `-1` to disable timeouts entirely.
 

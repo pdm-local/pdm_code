@@ -80,3 +80,34 @@ test('isLocalURL handles malformed URL with 127.0.0.1', t => {
 test('isLocalURL returns false for malformed non-local URL', t => {
 	t.false(isLocalURL('not-a-url'));
 });
+
+// ============================================================================
+// isLocalURL - a model server on the user's own network
+// ============================================================================
+
+test('isLocalURL counts a server on the private network as local', t => {
+	for (const url of [
+		'http://192.168.1.20/v1',
+		'http://10.0.0.5/v1',
+		'http://172.16.0.9/v1',
+		'http://172.31.255.1/v1',
+		'http://169.254.10.10',
+		'http://[fd00::1]/v1',
+		'http://[fe80::1]',
+		'http://gpu-box.local/v1',
+	]) {
+		t.true(isLocalURL(url), url);
+	}
+});
+
+test('isLocalURL keeps public addresses and look-alikes remote', t => {
+	for (const url of [
+		'http://172.32.0.1/v1',
+		'http://192.0.2.10',
+		'http://11.0.0.1',
+		'https://api.example.com/v1',
+		'https://local.example.com/v1',
+	]) {
+		t.false(isLocalURL(url), url);
+	}
+});
