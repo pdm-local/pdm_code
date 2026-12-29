@@ -198,6 +198,9 @@ export interface AppConfig {
 
 	modeProviders?: Partial<Record<DevelopmentMode, ModeProviderConfig>>;
 
+	// Model for every subagent that does not name its own. Unset: the main model.
+	subagentModel?: ModeProviderConfig;
+
 	mcpServers?: MCPServerConfig[];
 
 	// LSP server configurations (optional - auto-discovery enabled by default)

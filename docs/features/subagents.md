@@ -102,6 +102,20 @@ You are a code review specialist. When given a file or directory to review:
 
 The body after the frontmatter is the system prompt.
 
+## One Model for All Subagents
+
+By default a subagent runs on the main model. To give all of them another one, choose it in the setup wizard or under `/settings providers`, **Subagent Model**. It can come from any configured provider and is stored as `subagentModel`:
+
+```json
+{
+  "pdm": {
+    "subagentModel": {"provider": "model-server", "model": "qwen3.5-9b"}
+  }
+}
+```
+
+A subagent with its own `model` or `provider` in its frontmatter keeps it. If the server holds only one model in memory at a time, a second model makes it load and unload between turns, which is slow: use the main model there.
+
 ## Using a Different Provider
 
 Subagents can use a completely different LLM provider than the main agent. This is useful for running cheap/fast local models for research while using a cloud model for the main conversation:

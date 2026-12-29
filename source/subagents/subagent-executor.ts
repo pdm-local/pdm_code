@@ -68,6 +68,24 @@ class SubagentLoopStopError extends Error {
 }
 
 /**
+ * Fill in the `subagentModel` setting for a subagent that names no model of its
+ * own. Nothing changes when the main agent already runs on that model.
+ */
+function withDefaultModel(
+	subagent: SubagentConfigWithSource,
+	parent: LLMClient,
+): SubagentConfigWithSource {
+	const chosen = getAppConfig().subagentModel;
+	const namesOwn =
+		subagent.provider || (subagent.model && subagent.model !== 'inherit');
+	if (!chosen || namesOwn) return subagent;
+	const isMainModel =
+		chosen.provider === parent.getProviderConfig().name &&
+		chosen.model === parent.getCurrentModel();
+	return isMainModel ? subagent : {...subagent, ...chosen};
+}
+
+/**
  * SubagentExecutor manages the execution of delegated tasks to subagents.
  * Each subagent runs in an isolated context with filtered tools.
  */
@@ -339,12 +357,13 @@ export class SubagentExecutor {
 	 *                     the parent client's model (safe for parallel execution).
 	 */
 	private async prepareClient(
-		config: SubagentConfigWithSource,
+		subagent: SubagentConfigWithSource,
 		concurrent = false,
 	): Promise<{
 		client: LLMClient;
 		restoreParent: () => void;
 	}> {
+		const config = withDefaultModel(subagent, this.parentClient);
 		const requestedContextWindow =
 			typeof config.contextWindow === 'number'
 				? config.contextWindow

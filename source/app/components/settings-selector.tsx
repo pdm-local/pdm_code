@@ -47,6 +47,7 @@ export type ManagedSettingsPanel =
 	| 'display-settings'
 	| 'privacy'
 	| 'json-config'
+	| 'subagent-model'
 	| 'web-search'
 	| 'providers-config'
 	| 'mcp-config'

@@ -1,8 +1,6 @@
 import {Box, Text} from 'ink';
 import {useState} from 'react';
 import {getColors} from '@/config/index';
-import type {DevelopmentMode} from '@/types/core';
-import type {ModeProviderConfig, ProviderConfig} from '../types/config';
 import {BaseConfigWizard} from './base-config-wizard';
 import {ModeProviderStep} from './steps/mode-provider-step';
 import {ProviderStep} from './steps/provider-step';
@@ -21,20 +19,21 @@ interface ProviderWizardProps {
 
 function parseProviderConfig(raw: unknown): ProviderWizardState {
 	const config = raw as {
-		pdm?: {
-			providers?: ProviderConfig[];
-			modeProviders?: Partial<Record<DevelopmentMode, ModeProviderConfig>>;
-		};
+		pdm?: ProviderWizardState & Record<string, unknown>;
 	} | null;
+	const {providers, modeProviders, subagentModel, ...otherSettings} =
+		config?.pdm ?? {};
 	return {
-		providers: config?.pdm?.providers ?? [],
-		modeProviders: config?.pdm?.modeProviders ?? {},
+		providers: providers ?? [],
+		modeProviders: modeProviders ?? {},
+		subagentModel,
+		otherSettings,
 	};
 }
 
 function ProviderSummaryItems({items}: {items: ProviderWizardState}) {
 	const colors = getColors();
-	const {providers, modeProviders} = items;
+	const {providers, modeProviders, subagentModel} = items;
 
 	if (providers.length === 0) {
 		return (
@@ -61,6 +60,13 @@ function ProviderSummaryItems({items}: {items: ProviderWizardState}) {
 					</Text>
 				</Text>
 			))}
+
+			<Text color={colors.secondary}>
+				Subagents:{' '}
+				{subagentModel
+					? `${subagentModel.model} (${subagentModel.provider})`
+					: 'same as the main model'}
+			</Text>
 
 			{modeProviders && Object.keys(modeProviders).length > 0 && (
 				<Box flexDirection="column" marginTop={1}>
@@ -141,6 +147,7 @@ function ProviderWizardSteps({
 	const [step, setStep] = useState<'providers' | 'modes'>('providers');
 	const [providers, setProviders] = useState(items.providers);
 	const [modeProviders, setModeProviders] = useState(items.modeProviders);
+	const [subagentModel, setSubagentModel] = useState(items.subagentModel);
 
 	// The provider menu is the hub: "Done & Save" goes straight to the summary,
 	// and mode-specific providers are an advanced option you opt into and come
@@ -152,8 +159,14 @@ function ProviderWizardSteps({
 				existingProviders={providers}
 				onComplete={newProviders => {
 					setProviders(newProviders);
-					onComplete({providers: newProviders, modeProviders});
+					onComplete({
+						...items,
+						providers: newProviders,
+						modeProviders,
+						subagentModel,
+					});
 				}}
+				onSubagentModel={setSubagentModel}
 				onConfigureModes={newProviders => {
 					setProviders(newProviders);
 					setStep('modes');

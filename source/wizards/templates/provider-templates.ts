@@ -44,6 +44,8 @@ export interface ProviderTemplate {
 	 * Set by `localServerTemplate`, so a new local server gets this for free.
 	 */
 	localServer?: boolean;
+	/** Ask the server how much context each model gets. Implied by `localServer`. */
+	readsContext?: boolean;
 }
 
 const urlValidator = (value: string): string | undefined => {
@@ -300,6 +302,15 @@ function oauthProviderTemplate(opts: {
 	};
 }
 
+/** Accepts what people paste: `192.0.2.10:8090`, with or without http and /v1. */
+function modelServerUrl(value: string): string {
+	const address = value.trim().replace(/\/+$/, '');
+	const withScheme = /^https?:\/\//i.test(address)
+		? address
+		: `http://${address}`;
+	return /\/v\d+$/.test(withScheme) ? withScheme : `${withScheme}/v1`;
+}
+
 export const PROVIDER_TEMPLATES: ProviderTemplate[] = [
 	localServerTemplate({
 		id: 'ollama',
@@ -309,6 +320,41 @@ export const PROVIDER_TEMPLATES: ProviderTemplate[] = [
 		configFallbackName: 'ollama',
 		modelDefault: 'llama4',
 	}),
+	{
+		id: 'model-server',
+		name: 'Model server (by URL)',
+		readsContext: true,
+		fields: [
+			{
+				name: 'baseUrl',
+				prompt: 'Server URL, for example http://192.0.2.10:8090',
+				required: true,
+				validator: value => urlValidator(modelServerUrl(value)),
+			},
+			{
+				name: 'apiKey',
+				prompt: 'API key (leave empty if the server has none)',
+				sensitive: true,
+			},
+			{
+				name: 'providerName',
+				prompt: 'Name for this server',
+				default: 'model-server',
+				required: true,
+			},
+			{
+				name: 'model',
+				prompt: 'Model name(s) (comma-separated)',
+				required: true,
+			},
+		],
+		buildConfig: answers => ({
+			name: answers.providerName || 'model-server',
+			baseUrl: modelServerUrl(answers.baseUrl ?? ''),
+			...(answers.apiKey ? {apiKey: answers.apiKey} : {}),
+			models: parseArrayField(answers.model),
+		}),
+	},
 	localServerTemplate({
 		id: 'llama-cpp',
 		name: 'llama.cpp server',

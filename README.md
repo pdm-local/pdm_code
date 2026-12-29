@@ -54,10 +54,10 @@ sources changed, so after a `git pull` you just run `pdm` again. It links nothin
 another `pdm` is already on your `PATH` (Python's unrelated PDM, for example); run
 `./pdm` by its path then, or set `PDM_BIN_DIR` to choose the folder.
 
-With no model configured yet, the first start opens the setup wizard: it asks which
-device runs the model server (this one, another machine by its IP address, or one it
-finds on your Tailscale network), checks that the server answers, and lets you pick the
-models. `/settings providers` reopens it later.
+With no model configured yet, the first start opens the setup wizard. Enter the URL of
+your model server, on this machine or another one, and it lists the models there. You
+pick the ones you want, the one that leads, and the one the subagents use. A small laptop
+can use the models of a bigger machine this way. `/settings providers` reopens it later.
 
 By hand instead: `pnpm install`, `pnpm build`, then `pnpm link --global` or
 `node dist/cli.js`. `pnpm` comes with Node 22 through Corepack; if it isn't found, run

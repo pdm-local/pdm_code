@@ -2,6 +2,9 @@
 
 # 1.30.0
 
+- The setup wizard starts with "Enter the URL of a model server": it lists that server's models with their context size, then asks which model should lead and which one the subagents use. For Ollama on this computer it shows each model's size and marks the ones that may not fit in its memory.
+- Added the `subagentModel` setting (`/settings providers`, Subagent Model): the model for every subagent that does not name its own, from any configured provider.
+- Fixed the setup wizard deleting settings. Saving providers rewrote `agents.config.json` with the providers only, which dropped the default mode, tool approvals, the web search key and the rest, and also dropped the context sizes the wizard had just read.
 - Added `scripts/pdm-sandbox` (Linux 6.12 or newer, no root): it runs PDM Code, or any command, locked to one project folder and to the model server's port. It warns when a run changed `.git/config` or a git hook. See `docs/features/sandbox.md`.
 - `fetch_url` now refuses the shared address range 100.64.0.0/10, which mesh VPNs such as Tailscale hand out. Before, a page the model read could steer it to other devices on the user's VPN, and auto-accept mode does not ask before a fetch.
 - The README now names the one request PDM Code makes on its own, the models.dev list, and how to stop it.

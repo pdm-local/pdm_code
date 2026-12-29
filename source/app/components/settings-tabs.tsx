@@ -42,6 +42,7 @@ import {
 	SettingsTitleShapePanel,
 } from './settings-selector';
 import {SettingsSessionsPanel} from './settings-sessions';
+import {SettingsSubagentModelPanel} from './settings-subagent-model';
 import {SettingsToolApprovalPanel} from './settings-tool-approval';
 import {SettingsWebSearchPanel} from './settings-web-search';
 
@@ -232,6 +233,13 @@ function buildRowsForTab(
 				},
 				{
 					kind: 'managed',
+					id: 'subagent-model',
+					label: 'Subagent Model',
+					value: getAppConfig().subagentModel?.model ?? 'same as main',
+					panel: 'subagent-model',
+				},
+				{
+					kind: 'managed',
 					id: 'web-search',
 					label: 'Web Search',
 					value: getAppConfig().pdmTools?.webSearch?.apiKey
@@ -412,6 +420,8 @@ function renderManagedPanel(
 			return <SettingsPrivacyPanel onBack={onBack} onCancel={onBack} />;
 		case 'json-config':
 			return <SettingsJsonConfigPanel onBack={onBack} onCancel={onBack} />;
+		case 'subagent-model':
+			return <SettingsSubagentModelPanel onBack={onBack} onCancel={onBack} />;
 		case 'web-search':
 			return <SettingsWebSearchPanel onBack={onBack} onCancel={onBack} />;
 		case 'default-mode':

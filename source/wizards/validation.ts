@@ -152,24 +152,19 @@ export async function testProviderConnection(
  */
 interface ProviderConfigObject {
 	pdm: {
-		providers: Array<{
-			name: string;
-			models: string[];
-			baseUrl?: string;
-			apiKey?: string;
-			caCertPath?: string;
-			organizationId?: string;
-			timeout?: number;
-			sdkProvider?: SdkProvider;
-			openrouter?: OpenRouterParameters;
-		}>;
+		providers: ProviderConfig[];
 		modeProviders?: Partial<Record<DevelopmentMode, ModeProviderConfig>>;
+		subagentModel?: ModeProviderConfig;
 	};
 }
 
 export interface ProviderWizardState {
 	providers: ProviderConfig[];
 	modeProviders?: Partial<Record<DevelopmentMode, ModeProviderConfig>>;
+	/** Model for subagents; unset means the main model. */
+	subagentModel?: ModeProviderConfig;
+	/** The rest of the file's `pdm` block, written back unchanged. */
+	otherSettings?: Record<string, unknown>;
 }
 
 /**
@@ -186,59 +181,34 @@ interface McpConfigObject {
 export function buildProviderConfigObject(
 	state: ProviderWizardState,
 ): ProviderConfigObject {
+	const {providers, modeProviders, subagentModel, otherSettings} = state;
 	const config: ProviderConfigObject = {
 		pdm: {
-			providers: state.providers.map(p => {
-				const providerConfig: {
-					name: string;
-					models: string[];
-					baseUrl?: string;
-					apiKey?: string;
-					caCertPath?: string;
-					organizationId?: string;
-					timeout?: number;
-					sdkProvider?: SdkProvider;
-					openrouter?: OpenRouterParameters;
-				} = {
-					name: p.name,
-					models: p.models,
-				};
-
-				if (p.baseUrl) {
-					providerConfig.baseUrl = p.baseUrl;
-				}
-
-				if (p.apiKey) {
-					providerConfig.apiKey = p.apiKey;
-				}
-
-				if (p.caCertPath) {
-					providerConfig.caCertPath = p.caCertPath;
-				}
-
-				if (p.organizationId) {
-					providerConfig.organizationId = p.organizationId;
-				}
-
-				if (p.timeout) {
-					providerConfig.timeout = p.timeout;
-				}
-
-				if (p.sdkProvider) {
-					providerConfig.sdkProvider = p.sdkProvider;
-				}
-
-				if (p.openrouter) {
-					providerConfig.openrouter = p.openrouter;
-				}
-
-				return providerConfig;
-			}),
+			...otherSettings,
+			// Every field is kept: a list of known ones silently dropped the rest,
+			// such as the context windows the wizard had just read.
+			providers: providers.map(
+				provider =>
+					Object.fromEntries(
+						Object.entries(provider).filter(
+							([, value]) => value !== undefined && value !== '',
+						),
+					) as ProviderConfig,
+			),
 		},
 	};
 
-	if (state.modeProviders && Object.keys(state.modeProviders).length > 0) {
-		config.pdm.modeProviders = state.modeProviders;
+	if (modeProviders && Object.keys(modeProviders).length > 0) {
+		config.pdm.modeProviders = modeProviders;
+	}
+	// Left out when its provider or model was removed in the same visit.
+	const stillThere = providers.some(
+		provider =>
+			provider.name === subagentModel?.provider &&
+			provider.models.includes(subagentModel.model),
+	);
+	if (subagentModel && stillThere) {
+		config.pdm.subagentModel = subagentModel;
 	}
 
 	return config;

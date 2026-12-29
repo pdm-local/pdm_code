@@ -767,6 +767,9 @@ test.serial('model discovery failure surfaces error message', async t => {
 
 		// Initial menu: Select "Choose from common templates" -> press enter
 		await wait(50);
+		// The first entry asks for a server's URL; templates are the second.
+		stdin.write('\u001B[B');
+		await wait(50);
 		stdin.write('\r');
 		await waitForText(lastFrame, /Choose a provider template/);
 
@@ -808,6 +811,9 @@ test.serial('ProviderStep surfaces fetchModels errors', async t => {
 	try {
 		const {lastFrame, stdin, unmount} = render(<ProviderStep onComplete={() => {}} />);
 
+		await wait(50);
+		// The first entry asks for a server's URL; templates are the second.
+		stdin.write('\u001B[B');
 		await wait(50);
 		stdin.write('\r');
 		await waitForText(lastFrame, /Choose a provider template/);
@@ -857,6 +863,9 @@ test.serial(
 			);
 
 			await wait(50);
+			// The first entry asks for a server's URL; templates are the second.
+			stdin.write('\u001B[B');
+			await wait(50);
 			stdin.write('\r');
 			await waitForText(lastFrame, /Choose a provider template/);
 
@@ -900,6 +909,9 @@ test.serial(
 			<ProviderStep onComplete={() => {}} />,
 		);
 
+		await wait(50);
+		// The first entry asks for a server's URL; templates are the second.
+		stdin.write('\u001B[B');
 		await wait(50);
 		stdin.write('\r');
 		const output = await waitForText(lastFrame, /Choose a provider template/);

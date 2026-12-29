@@ -5,7 +5,8 @@ import {StyledSelectInput} from '@/components/ui/styled-select-input';
 import {getColors} from '@/config/index';
 import {useResponsiveTerminal} from '@/hooks/useTerminalWidth';
 import {getOllamaNumCtx} from '@/models/ollama-capabilities';
-import type {ProviderConfig} from '../../types/config';
+import {detectHardware, fitsInMemory} from '@/setup/hardware';
+import type {ModeProviderConfig, ProviderConfig} from '../../types/config';
 import {
 	PROVIDER_TEMPLATES,
 	type ProviderTemplate,
@@ -31,6 +32,8 @@ interface ProviderStepProps {
 	 * don't support it (or don't want it) simply don't pass a handler.
 	 */
 	onConfigureModes?: (providers: ProviderConfig[]) => void;
+	/** The model chosen for subagents; undefined means the main model. */
+	onSubagentModel?: (choice: ModeProviderConfig | undefined) => void;
 	existingProviders?: ProviderConfig[];
 	configExists?: boolean;
 	/**
@@ -62,6 +65,8 @@ type Mode =
 	| 'field-input'
 	| 'fetching-models'
 	| 'model-selection'
+	| 'main-model'
+	| 'subagent-model'
 	| 'done';
 
 interface TemplateOption {
@@ -104,8 +109,8 @@ export function findTemplateForProvider(
 }
 
 /**
- * Ask the server what context window each configured model is actually served
- * with, and record only the answers it gave.
+ * Record how many tokens each model is actually served with, from the model
+ * list where the server says it there, or else from Ollama's `/api/show`.
  *
  * Probes run together: they share one memoized `/api/show` per model, so the
  * cost is roughly a single round trip rather than one per model. A model the
@@ -114,21 +119,50 @@ export function findTemplateForProvider(
  */
 async function attachContextWindows(
 	provider: ProviderConfig,
+	listed: FetchedModel[],
 ): Promise<ProviderConfig> {
 	const probed = await Promise.all(
 		provider.models.map(async model => ({
 			model,
-			numCtx: await getOllamaNumCtx(provider.baseUrl, model),
+			tokens:
+				listed.find(entry => entry.id === model)?.contextLength ??
+				(await getOllamaNumCtx(provider.baseUrl, model)),
 		})),
 	);
 
 	const contextWindows: Record<string, number> = {};
-	for (const {model, numCtx} of probed) {
-		if (numCtx !== null) contextWindows[model] = numCtx;
+	for (const {model, tokens} of probed) {
+		if (tokens !== null) contextWindows[model] = tokens;
 	}
 
 	if (Object.keys(contextWindows).length === 0) return provider;
 	return {...provider, contextWindows};
+}
+
+function isThisComputer(baseUrl: string): boolean {
+	return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(baseUrl);
+}
+
+/** What helps to choose a model: its context, and whether it is too big here. */
+async function describeModels(
+	baseUrl: string,
+	models: FetchedModel[],
+): Promise<Record<string, string>> {
+	// Another computer's server has its own memory: ours says nothing about it.
+	const hardware = isThisComputer(baseUrl) ? await detectHardware() : null;
+	const notes: Record<string, string> = {};
+	for (const {id, contextLength, sizeBytes} of models) {
+		const parts: string[] = [];
+		if (contextLength) {
+			parts.push(`${Math.round(contextLength / 1024)}k context`);
+		}
+		if (sizeBytes) parts.push(`${(sizeBytes / 1e9).toFixed(1)} GB`);
+		if (sizeBytes && hardware && !fitsInMemory(sizeBytes, hardware)) {
+			parts.push('may be too big for this computer');
+		}
+		if (parts.length > 0) notes[id] = parts.join(', ');
+	}
+	return notes;
 }
 
 export function ProviderStep({
@@ -136,6 +170,7 @@ export function ProviderStep({
 	onBack,
 	onDelete,
 	onConfigureModes,
+	onSubagentModel,
 	existingProviders,
 	configExists = false,
 	initialEditName,
@@ -180,6 +215,9 @@ export function ProviderStep({
 		findProviderIndex(existingProviders, initialEditName),
 	);
 	const [fetchedModels, setFetchedModels] = useState<FetchedModel[]>([]);
+	const [modelNotes, setModelNotes] = useState<Record<string, string>>({});
+	// A finished provider with several models, waiting for the model questions.
+	const [pending, setPending] = useState<ProviderConfig | null>(null);
 	const [selectedModelIds, setSelectedModelIds] = useState<Set<string>>(
 		new Set(),
 	);
@@ -224,6 +262,7 @@ export function ProviderStep({
 						: []),
 				]
 			: [
+					{label: 'Enter the URL of a model server', value: 'model-server'},
 					{label: 'Choose from common templates', value: 'templates'},
 					{label: 'Add custom provider manually', value: 'custom'},
 				];
@@ -245,9 +284,8 @@ export function ProviderStep({
 		if (item.value === 'templates') {
 			setMode('template-selection');
 			setCameFromCustom(false);
-		} else if (item.value === 'custom') {
-			// Find custom template
-			const customTemplate = PROVIDER_TEMPLATES.find(t => t.id === 'custom');
+		} else if (item.value === 'custom' || item.value === 'model-server') {
+			const customTemplate = PROVIDER_TEMPLATES.find(t => t.id === item.value);
 			if (customTemplate) {
 				beginTemplate(customTemplate);
 				setMode('field-input');
@@ -394,22 +432,7 @@ export function ProviderStep({
 			try {
 				const providerConfig = selectedTemplate.buildConfig(newAnswers);
 
-				if (editingIndex !== null) {
-					// Replace existing provider
-					const newProviders = [...providers];
-					newProviders[editingIndex] = providerConfig;
-					setProviders(newProviders);
-				} else {
-					// Add new provider
-					setProviders([...providers, providerConfig]);
-				}
-
-				// Land on the root menu, not the template list: it carries
-				// "Done & Save" as its third entry, whereas the template list
-				// buries it under every template. See the model-selection path.
-				resetForm();
-				setEditingIndex(null);
-				setMode('select-template-or-custom');
+				finishProvider(providerConfig);
 			} catch (err) {
 				setError(
 					err instanceof Error ? err.message : 'Failed to build configuration',
@@ -463,7 +486,11 @@ export function ProviderStep({
 
 		// Determine API compatibility from sdkProvider or template id
 		let apiCompatibility: ApiCompatibility = 'openai-compatible';
-		if (selectedTemplate.id === 'ollama') {
+		if (
+			selectedTemplate.id === 'ollama' ||
+			(selectedTemplate.id === 'model-server' &&
+				new URL(baseUrl).port === '11434')
+		) {
 			apiCompatibility = 'ollama';
 		} else if (sdkProvider === 'anthropic') {
 			apiCompatibility = 'anthropic';
@@ -479,6 +506,9 @@ export function ProviderStep({
 			if (!isMountedRef.current) return;
 
 			if (result.success && result.models.length > 0) {
+				const notes = await describeModels(baseUrl, result.models);
+				if (!isMountedRef.current) return;
+				setModelNotes(notes);
 				setFetchedModels(result.models);
 				setSelectedModelIds(new Set());
 				setError(null);
@@ -553,38 +583,7 @@ export function ProviderStep({
 			try {
 				const providerConfig = selectedTemplate.buildConfig(newAnswers);
 
-				// A self-hosted server serves each tag at whatever `num_ctx` is baked
-				// into it, which differs between machines. Record it so the agent
-				// budgets against the real window instead of silently overrunning it.
-				// Non-Ollama servers have no `/api/show`, so this returns null for
-				// them and the field is simply omitted.
-				if (selectedTemplate.localServer && providerConfig.baseUrl) {
-					setMode('reading-context');
-					void attachContextWindows(providerConfig).then(withWindows => {
-						if (!isMountedRef.current) return;
-						commitProvider(withWindows);
-					});
-					return;
-				}
-
-				if (editingIndex !== null) {
-					const newProviders = [...providers];
-					newProviders[editingIndex] = providerConfig;
-					setProviders(newProviders);
-				} else {
-					setProviders([...providers, providerConfig]);
-				}
-
-				// Pressing "d" in the model list used to drop the user on the
-				// raw template list, where the only way to finish was scrolling
-				// past every template to a trailing "Done & Save", off screen on
-				// a normal terminal, so the wizard looked hung. Land on the root
-				// menu instead, which offers Done & Save up front.
-				resetForm();
-				setEditingIndex(null);
-				setFetchedModels([]);
-				setSelectedModelIds(new Set());
-				setMode('select-template-or-custom');
+				finishProvider(providerConfig);
 			} catch (err) {
 				setError(
 					err instanceof Error ? err.message : 'Failed to build configuration',
@@ -593,7 +592,56 @@ export function ProviderStep({
 		}
 	};
 
-	/** Store a finished provider and return to the root menu. */
+	/**
+	 * Read the context sizes, then ask which model leads and which one the
+	 * subagents use. One model leaves nothing to ask.
+	 */
+	const finishProvider = (providerConfig: ProviderConfig) => {
+		const askOrStore = (provider: ProviderConfig) => {
+			if (provider.models.length > 1) {
+				setPending(provider);
+				setMode('main-model');
+			} else {
+				commitProvider(provider);
+			}
+		};
+		// A self-hosted server serves each model at its own context size, which
+		// differs between machines. Record it so the agent budgets against the
+		// real window instead of silently overrunning it.
+		const readsContext =
+			selectedTemplate?.localServer || selectedTemplate?.readsContext;
+		if (!readsContext || !providerConfig.baseUrl) {
+			askOrStore(providerConfig);
+			return;
+		}
+		setMode('reading-context');
+		void attachContextWindows(providerConfig, fetchedModels).then(provider => {
+			if (isMountedRef.current) askOrStore(provider);
+		});
+	};
+
+	const handleMainModel = (item: {value: string}) => {
+		if (!pending) return;
+		// The first model of a provider is the one a new session starts with.
+		const others = pending.models.filter(model => model !== item.value);
+		setPending({...pending, models: [item.value, ...others]});
+		setMode('subagent-model');
+	};
+
+	const handleSubagentModel = (item: {value: string}) => {
+		if (!pending) return;
+		onSubagentModel?.(
+			item.value === pending.models[0]
+				? undefined
+				: {provider: pending.name, model: item.value},
+		);
+		commitProvider(pending);
+	};
+
+	/**
+	 * Store a finished provider and return to the root menu: it offers
+	 * "Done & Save" up front, while the template list buries it off screen.
+	 */
 	const commitProvider = (providerConfig: ProviderConfig) => {
 		if (editingIndex !== null) {
 			const newProviders = [...providers];
@@ -603,6 +651,7 @@ export function ProviderStep({
 			setProviders([...providers, providerConfig]);
 		}
 		resetForm();
+		setPending(null);
 		setEditingIndex(null);
 		setFetchedModels([]);
 		setSelectedModelIds(new Set());
@@ -648,6 +697,10 @@ export function ProviderStep({
 					}
 					resetForm();
 				}
+			} else if (mode === 'subagent-model') {
+				setMode('main-model');
+			} else if (mode === 'main-model') {
+				setMode(fetchedModels.length > 0 ? 'model-selection' : 'field-input');
 			} else if (mode === 'template-selection') {
 				// In template selection, go back to initial choice
 				setMode('select-template-or-custom');
@@ -791,6 +844,41 @@ export function ProviderStep({
 		);
 	}
 
+	if ((mode === 'main-model' || mode === 'subagent-model') && pending) {
+		const isMain = mode === 'main-model';
+		const [main, ...others] = pending.models;
+		const items = isMain
+			? pending.models.map(model => ({label: model, value: model}))
+			: [
+					{label: `Same as the main model (${main})`, value: main ?? ''},
+					...others.map(model => ({label: model, value: model})),
+				];
+		return (
+			<Box flexDirection="column">
+				<Box marginBottom={1}>
+					<Text bold color={colors.primary}>
+						{isMain
+							? 'Which model should lead?'
+							: 'Which model should the subagents use?'}
+					</Text>
+				</Box>
+				<StyledSelectInput
+					key={mode}
+					items={items}
+					limit={listLimit}
+					onSelect={isMain ? handleMainModel : handleSubagentModel}
+				/>
+				<Box marginTop={1}>
+					<Text color={colors.secondary}>
+						{isMain
+							? 'It talks to you and plans the work.'
+							: 'They search and read for the main model. Change this later in /settings providers.'}
+					</Text>
+				</Box>
+			</Box>
+		);
+	}
+
 	if (mode === 'server-location' && selectedTemplate) {
 		const baseUrlField = selectedTemplate.fields.find(
 			f => f.name === 'baseUrl',
@@ -853,6 +941,7 @@ export function ProviderStep({
 		return (
 			<ModelSelectionList
 				models={fetchedModels}
+				notes={modelNotes}
 				selectedIds={selectedModelIds}
 				title={`${selectedTemplate.name} Configuration`}
 				error={error}

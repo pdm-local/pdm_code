@@ -1316,3 +1316,63 @@ test.serial('plan mode withholds mutating tools from a subagent', async t => {
 
 	t.false(ran);
 });
+
+// The `subagentModel` setting. `prepareClient` is private, but it is the one
+// place the choice is made, and running a real client needs a model server.
+async function modelFor(
+	subagentModel: {provider: string; model: string} | undefined,
+	own: {provider?: string; model?: string} = {},
+): Promise<string> {
+	const config = getAppConfig();
+	const before = config.subagentModel;
+	const providersBefore = process.env.PDM_PROVIDERS;
+	config.subagentModel = subagentModel;
+	process.env.PDM_PROVIDERS = JSON.stringify([
+		{name: 'made-up-server', baseUrl: 'http://127.0.0.1:9/v1', models: ['small']},
+	]);
+	const executor = new SubagentExecutor(
+		createMockToolManager(),
+		createMockClient([]),
+	) as unknown as {
+		prepareClient: (
+			subagent: object,
+			concurrent: boolean,
+		) => Promise<{client: LLMClient}>;
+	};
+	try {
+		const {client} = await executor.prepareClient(
+			{name: 'helper', model: 'inherit', ...own},
+			false,
+		);
+		return client.getCurrentModel();
+	} finally {
+		config.subagentModel = before;
+		if (providersBefore === undefined) delete process.env.PDM_PROVIDERS;
+		else process.env.PDM_PROVIDERS = providersBefore;
+	}
+}
+
+test.serial('subagents use the main model when nothing is set', async t => {
+	t.is(await modelFor(undefined), 'test-model-sonnet-v1');
+});
+
+test.serial('the subagentModel setting picks another provider', async t => {
+	t.is(await modelFor({provider: 'made-up-server', model: 'small'}), 'small');
+});
+
+test.serial('a subagent that names its own model keeps it', async t => {
+	t.is(
+		await modelFor(
+			{provider: 'made-up-server', model: 'small'},
+			{model: 'test-model-sonnet-v1'},
+		),
+		'test-model-sonnet-v1',
+	);
+});
+
+test.serial('choosing the main model changes nothing', async t => {
+	t.is(
+		await modelFor({provider: 'TestProvider', model: 'test-model-sonnet-v1'}),
+		'test-model-sonnet-v1',
+	);
+});

@@ -14,6 +14,10 @@ import {formatError} from '@/utils/error-formatter';
 export interface FetchedModel {
 	id: string;
 	name: string;
+	/** File size, when the server says it (Ollama). */
+	sizeBytes?: number;
+	/** Tokens one chat gets, when the server says it (llama.cpp router). */
+	contextLength?: number;
 }
 
 export interface FetchModelsResult {
@@ -153,14 +157,18 @@ function parseModelsResponse(
 	if (!data || typeof data !== 'object') return [];
 
 	if (apiCompatibility === 'ollama') {
-		const d = data as {models?: Array<{name?: string}>};
+		const d = data as {models?: Array<{name?: string; size?: number}>};
 		if (!Array.isArray(d.models)) return [];
 		return d.models
 			.filter(
-				(m): m is {name: string} =>
+				(m): m is {name: string; size?: number} =>
 					!!m && typeof m.name === 'string' && !!m.name.trim(),
 			)
-			.map(m => ({id: m.name.trim(), name: m.name.trim()}));
+			.map(m => ({
+				id: m.name.trim(),
+				name: m.name.trim(),
+				...(typeof m.size === 'number' ? {sizeBytes: m.size} : {}),
+			}));
 	}
 
 	if (apiCompatibility === 'google') {
@@ -182,16 +190,30 @@ function parseModelsResponse(
 
 	// OpenAI-compatible and Anthropic both return { data: [{ id, ... }] }
 	const d = data as {
-		data?: Array<{id?: string; name?: string; display_name?: string}>;
+		data?: Array<{
+			id?: string;
+			name?: string;
+			display_name?: string;
+			context_length?: unknown;
+		}>;
 	};
 	if (!Array.isArray(d.data)) return [];
 	return d.data
 		.filter(
-			(m): m is {id: string; name?: string; display_name?: string} =>
-				!!m && typeof m.id === 'string' && !!m.id.trim(),
+			(
+				m,
+			): m is {
+				id: string;
+				name?: string;
+				display_name?: string;
+				context_length?: unknown;
+			} => !!m && typeof m.id === 'string' && !!m.id.trim(),
 		)
 		.map(m => ({
 			id: m.id.trim(),
 			name: m.display_name || m.name || m.id.trim(),
+			...(typeof m.context_length === 'number' && m.context_length > 0
+				? {contextLength: m.context_length}
+				: {}),
 		}));
 }

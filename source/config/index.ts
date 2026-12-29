@@ -604,6 +604,32 @@ function loadModeProvidersConfig(
 	);
 }
 
+function loadSubagentModelConfig(
+	providers: ProviderConfig[],
+): ModeProviderConfig | undefined {
+	return (
+		loadHierarchicalConfig('agents.config.json', 'subagentModel', config => {
+			const choice = config.pdm?.subagentModel as unknown;
+			if (!choice || typeof choice !== 'object') return null;
+			const {provider: name, model} = choice as Record<string, unknown>;
+			const provider = providers.find(p => p.name === name);
+			if (!provider || typeof model !== 'string') {
+				logError(
+					`Invalid subagentModel: provider '${String(name)}' is not configured. Subagents use the main model.`,
+				);
+				return null;
+			}
+			if (provider.models.length > 0 && !provider.models.includes(model)) {
+				logError(
+					`Invalid subagentModel: '${model}' is not a model of provider '${provider.name}'. Subagents use the main model.`,
+				);
+				return null;
+			}
+			return {provider: provider.name, model};
+		}) ?? undefined
+	);
+}
+
 // Load notifications configuration from preferences
 function loadNotificationsConfig(): NotificationsConfig | undefined {
 	return getNotificationsPreference();
@@ -679,6 +705,7 @@ function loadAppConfig(): AppConfig {
 
 	// Load mode providers configuration
 	const modeProviders = loadModeProvidersConfig(providers);
+	const subagentModel = loadSubagentModelConfig(providers);
 	// Load project-level tune defaults from agents.config.json
 	const tune = loadTuneConfig();
 
@@ -696,6 +723,7 @@ function loadAppConfig(): AppConfig {
 		systemPrompt,
 		notifications,
 		modeProviders,
+		subagentModel,
 		tune,
 	};
 }

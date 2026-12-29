@@ -8,6 +8,8 @@ const PAGE_SIZE = MODEL_SELECTION_VISIBLE_ITEMS;
 
 interface ModelSelectionListProps {
 	models: FetchedModel[];
+	/** Short remark behind a model, by id. */
+	notes?: Record<string, string>;
 	selectedIds: Set<string>;
 	title: string;
 	error: string | null;
@@ -21,6 +23,7 @@ interface ModelSelectionListProps {
 
 export function ModelSelectionList({
 	models,
+	notes,
 	selectedIds,
 	title,
 	error,
@@ -187,6 +190,9 @@ export function ModelSelectionList({
 								{model.name === model.id
 									? model.id
 									: `${model.name} - ${model.id}`}
+								{notes?.[model.id] && (
+									<Text color={colors.secondary}> ({notes[model.id]})</Text>
+								)}
 							</Text>
 						);
 					})
