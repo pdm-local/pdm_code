@@ -17,6 +17,7 @@ const blocked = new BlockList();
 for (const [network, prefix] of [
 	['0.0.0.0', 8], // "this" network
 	['10.0.0.0', 8],
+	['100.64.0.0', 10], // shared range, handed out by mesh VPNs such as Tailscale
 	['127.0.0.0', 8],
 	['169.254.0.0', 16], // link-local, cloud metadata
 	['172.16.0.0', 12],

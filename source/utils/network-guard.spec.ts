@@ -18,6 +18,9 @@ test('internal addresses are refused in every spelling', t => {
 		'172.20.0.1',
 		'192.168.1.1',
 		'169.254.169.254',
+		'100.64.0.1',
+		'100.127.255.254',
+		'::ffff:100.64.0.1',
 		'0.0.0.0',
 		'::1',
 		'[::1]',
@@ -31,7 +34,13 @@ test('internal addresses are refused in every spelling', t => {
 });
 
 test('public addresses are allowed', t => {
-	for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) {
+	for (const address of [
+		'8.8.8.8',
+		'1.1.1.1',
+		'100.63.255.255',
+		'100.128.0.1',
+		'2606:4700:4700::1111',
+	]) {
 		t.false(isPrivateAddress(address), address);
 	}
 });
