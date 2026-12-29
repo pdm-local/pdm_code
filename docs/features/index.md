@@ -250,6 +250,7 @@ Extend PDM Code's capabilities by connecting [MCP (Model Context Protocol) serve
 | [File Explorer](file-explorer.md) | Interactive file browser for context selection |
 | [Image Attachments](image-attachments.md) | Send screenshots and images to vision-capable models |
 | [VS Code Extension](vscode-extension.md) | Editor integration with live diff previews |
+| [Sandbox](sandbox.md) | Lock the agent to one project folder and the model server (Linux) |
 | [ACP](acp.md) | Run as an Agent Client Protocol server for editors like Zed |
 | [Tune](tune.md) | Runtime model tuning for tool profiles, parameters, and compaction |
 | [Desktop Notifications](notifications.md) | Get notified when PDM Code needs your attention |

@@ -63,11 +63,10 @@ Windows is covered by CI on every commit alongside Linux.
 nix build            # from a checkout
 ```
 
-## Optional: the offline sandbox
+## Optional: the sandbox
 
-A separate, Linux-only launcher can run PDM Code inside a transient systemd scope with
-no network egress beyond loopback. It lives in its own repository and is **not required
-to use PDM Code**; nothing on this page depends on it.
+On Linux 6.12 or newer, `scripts/pdm-sandbox` runs PDM Code locked to one project folder
+and to the model server's port, without root. See [Sandbox](../features/sandbox.md).
 
 ## Development
 

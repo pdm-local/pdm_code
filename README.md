@@ -1,8 +1,9 @@
 # PDM Code
 
 A terminal coding agent that runs against your own models. Point it at a local Ollama
-server and it never sends a byte off your machine: no cloud account, no API key, no
-telemetry.
+server and your code and prompts go to that server only: no cloud account, no API key,
+no telemetry. The one request it makes on its own is a weekly download of the public
+model list from models.dev (context sizes and prices); `PDM_OFFLINE=1` stops it.
 
 It also speaks to any OpenAI-compatible endpoint, and to Anthropic and Google directly,
 if you would rather mix local and hosted models.
@@ -207,12 +208,17 @@ Custom commands, subagents and tools are all Markdown files under `.pdm/` in you
 project, or `~/.config/pdm/` for personal ones. MCP servers plug in through the same
 config file. See [docs/features/](docs/features/index.md).
 
-## Optional: the offline sandbox
+## Optional: the sandbox
 
-A separate, Linux-only launcher can run PDM Code inside a transient systemd scope with
-no network egress beyond loopback, no root, and a read-only `$HOME`. It lives in its own
-repository and is **not required**: nothing on this page depends on it, and PDM Code
-does not make outbound requests on its own regardless.
+On Linux 6.12 or newer, `scripts/pdm-sandbox` runs PDM Code locked to one project folder,
+without root. The agent and every command it runs can write only in that project and a
+private home folder, and can reach only the model server's port:
+
+```bash
+scripts/pdm-sandbox ~/my-project --server http://127.0.0.1:8080/v1 --models my-model
+```
+
+See [docs/features/sandbox.md](docs/features/sandbox.md) for what it does not cover.
 
 ## Development
 

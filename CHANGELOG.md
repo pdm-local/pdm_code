@@ -2,6 +2,9 @@
 
 # 1.30.0
 
+- Added `scripts/pdm-sandbox` (Linux 6.12 or newer, no root): it runs PDM Code, or any command, locked to one project folder and to the model server's port. It warns when a run changed `.git/config` or a git hook. See `docs/features/sandbox.md`.
+- `fetch_url` now refuses the shared address range 100.64.0.0/10, which mesh VPNs such as Tailscale hand out. Before, a page the model read could steer it to other devices on the user's VPN, and auto-accept mode does not ask before a fetch.
+- The README now names the one request PDM Code makes on its own, the models.dev list, and how to stop it.
 - A model server on your own network now counts as local, like one on `localhost`: private addresses, mesh VPN addresses, IPv6 local addresses and `.local` names. It gets the 10 minute local timeout instead of the 2 minute one for hosted APIs, needs no API key, and is probed by the setup wizard and `/doctor`. Before, a slow first token from a GPU box on the network could hit the 2 minute timeout.
 - Added a `pdm` script at the repository root, so a fresh clone runs with `./pdm`: it installs dependencies and builds when needed (also after a `git pull`), links itself as `pdm` in `~/.local/bin` unless another `pdm` is already on `PATH`, and the first start opens the setup wizard to point PDM Code at the model server, on this machine or another one by IP.
 - The agent no longer stops halfway through a multi-step job. Before a turn ends, PDM Code sends the model back if the task list it worked this turn still has open tasks (named in the prompt, at most 3 times per turn), if its reply ends by announcing a next step it never took ("Let me fix them.") with no tool call, or if it changed files without running the tests since. The prompts now also tell it to plan from a README, AGENTS.md or TASKS file's numbered steps, to run the tests before finishing, and to treat code that disagrees with its own docstring as a bug even when tests pass.

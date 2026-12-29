@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Run PDM Code, or any command, locked to one project folder (Linux, no root).
+
+    scripts/pdm-sandbox ~/my-project
+    scripts/pdm-sandbox ~/my-project -- pnpm test
+
+The kernel enforces the lock on the command and everything it starts:
+  files    read and write in the project and a private home; read only for the
+           system folders, Node and this checkout; nothing else can be opened
+  network  TCP to the model server's port only: no UDP, so no name lookups
+  escape   no Unix sockets (session bus, Docker, tmux, ssh agent), no signals to
+           outside processes, no gained privileges, a short list of variables
+
+docs/features/sandbox.md says what this does not cover.
+"""
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+import platform
+import shutil
+import signal
+import struct
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+CHECKOUT = Path(__file__).resolve().parent.parent
+STATE = Path(os.environ.get("PDM_SANDBOX_DIR", Path.home() / ".local/share/pdm-sandbox"))
+DEFAULT_SERVER = "http://127.0.0.1:8080/v1"
+
+# Landlock, from linux/landlock.h. The system call numbers are the same on every architecture.
+CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
+MIN_ABI = 6  # Linux 6.12: the first version that also blocks signals and abstract sockets
+EXECUTE, WRITE_FILE, READ_FILE, READ_DIR = 1 << 0, 1 << 1, 1 << 2, 1 << 3
+MAKE_CHAR, MAKE_SOCK, MAKE_BLOCK = 1 << 6, 1 << 9, 1 << 11
+TRUNCATE, IOCTL_DEV = 1 << 14, 1 << 15
+ALL_FILE_RIGHTS = (1 << 16) - 1
+READ = EXECUTE | READ_FILE | READ_DIR
+WRITE = ALL_FILE_RIGHTS & ~(MAKE_CHAR | MAKE_SOCK | MAKE_BLOCK | IOCTL_DEV)
+DEVICE = READ_FILE | WRITE_FILE | TRUNCATE | IOCTL_DEV
+# Rights that apply to a file; the kernel refuses the folder rights on one.
+FILE_ONLY = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV
+BIND_TCP, CONNECT_TCP = 1, 2
+SCOPE_ABSTRACT_SOCKET, SCOPE_SIGNAL = 1, 2
+
+SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/run/systemd/resolve", "/sys/devices/system/cpu",
+                  "/proc/meminfo", "/proc/cpuinfo", "/proc/stat", "/proc/version", "/proc/filesystems", "/proc/sys")
+DEVICES = ("/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx", "/dev/pts")
+KEPT_VARIABLES = ("TERM", "COLORTERM", "LANG", "LC_ALL", "TZ", "COLUMNS", "LINES", "NO_COLOR", "CI")
+
+# Per architecture: audit id, then system call numbers.
+SYSCALLS = {
+    "aarch64": (0xC00000B7, {"socket": 198, "sendto": 206, "sendmsg": 211, "sendmmsg": 269, "ioctl": 29,
+                             "add_key": 217, "request_key": 218, "keyctl": 219, "io_uring_setup": 425}),
+    "x86_64": (0xC000003E, {"socket": 41, "sendto": 44, "sendmsg": 46, "sendmmsg": 307, "ioctl": 16,
+                            "add_key": 248, "request_key": 249, "keyctl": 250, "io_uring_setup": 425}),
+}
+AF_INET, AF_INET6, SOCK_STREAM, IPPROTO_TCP = 2, 10, 1, 6
+MSG_FASTOPEN, TIOCSTI = 0x20000000, 0x5412
+EPERM, EAFNOSUPPORT = 1, 97
+
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.restype = ctypes.c_long
+
+
+def stop(message: str) -> None:
+    sys.exit(f"pdm-sandbox: {message}")
+
+
+def checked(result: int, step: str) -> int:
+    """Return result, or end the program: a lock that is only partly on is never used."""
+    if result < 0:
+        stop(f"{step} failed: {os.strerror(ctypes.get_errno())}")
+    return result
+
+
+def landlock(readable: list[Path], writable: list[Path], ports: list[int], online: bool) -> None:
+    """Limit this process to the given folders and, unless online, to the given TCP ports."""
+    network = 0 if online else BIND_TCP | CONNECT_TCP
+    attributes = struct.pack("=QQQ", ALL_FILE_RIGHTS, network, SCOPE_ABSTRACT_SOCKET | SCOPE_SIGNAL)
+    rules = checked(libc.syscall(CREATE_RULESET, attributes, ctypes.c_size_t(len(attributes)), 0), "creating the lock")
+
+    def allow(path: Path, rights: int) -> None:
+        if not path.exists():
+            return
+        handle = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        rights = rights if path.is_dir() else rights & FILE_ONLY
+        checked(libc.syscall(ADD_RULE, rules, 1, struct.pack("=Qi", rights, handle), 0), f"allowing {path}")
+        os.close(handle)
+
+    for path in readable:
+        allow(path, READ)
+    for path in writable:
+        allow(path, WRITE)
+    for device in DEVICES:
+        allow(Path(device), DEVICE | READ_DIR)
+    if not online:
+        for port in ports:
+            checked(libc.syscall(ADD_RULE, rules, 2, struct.pack("=QQ", CONNECT_TCP, port), 0), f"allowing port {port}")
+    checked(libc.syscall(RESTRICT_SELF, rules, 0), "turning the lock on")
+    os.close(rules)
+
+
+def filter_system_calls(online: bool) -> None:
+    """Refuse the system calls Landlock does not cover: other socket kinds and ways round the port rule."""
+    audit_id, number = SYSCALLS[platform.machine()]
+    load, equal, any_bit, at_least, give = 0x20, 0x15, 0x45, 0x35, 0x06
+    allow, kill = 0x7FFF0000, 0x80000000
+
+    def refuse(error: int) -> int:
+        return 0x00050000 | error
+
+    def argument(index: int) -> tuple:
+        return (load, 0, 0, 16 + 8 * index)
+
+    def on_call(name: str, body: list[tuple]) -> list[tuple]:
+        # Skip the body when the number differs; reload the number after it.
+        return [(equal, 0, len(body), number[name]), *body, (load, 0, 0, 0)]
+
+    program = [(load, 0, 0, 4), (equal, 1, 0, audit_id), (give, 0, 0, kill), (load, 0, 0, 0)]
+    if platform.machine() == "x86_64":  # the x32 call numbers would pass the checks below
+        program += [(at_least, 0, 1, 0x40000000), (give, 0, 0, refuse(EPERM))]
+    for name in ("add_key", "request_key", "keyctl", "io_uring_setup"):
+        program += on_call(name, [(give, 0, 0, refuse(EPERM))])
+    program += on_call("ioctl", [argument(1), (equal, 0, 1, TIOCSTI), (give, 0, 0, refuse(EPERM))])
+    internet_only = [argument(0), (equal, 2, 0, AF_INET), (equal, 1, 0, AF_INET6), (give, 0, 0, refuse(EAFNOSUPPORT))]
+    if online:
+        program += on_call("socket", internet_only)
+    else:
+        program += on_call("socket", [
+            *internet_only,
+            argument(1), (0x54, 0, 0, 0xFF), (equal, 1, 0, SOCK_STREAM), (give, 0, 0, refuse(EPERM)),
+            # Multipath TCP and SCTP are streams too, and the port rule does not see them.
+            argument(2), (equal, 2, 0, 0), (equal, 1, 0, IPPROTO_TCP), (give, 0, 0, refuse(EPERM)),
+        ])
+        # Fast open connects while sending, which the port rule may miss.
+        for name, flags in (("sendto", 3), ("sendmsg", 2), ("sendmmsg", 3)):
+            program += on_call(name, [argument(flags), (any_bit, 0, 1, MSG_FASTOPEN), (give, 0, 0, refuse(EPERM))])
+    program.append((give, 0, 0, allow))
+
+    code = ctypes.create_string_buffer(b"".join(struct.pack("=HBBI", *line) for line in program))
+    header = struct.pack("@HP", len(program), ctypes.addressof(code))
+    checked(libc.prctl(22, 2, ctypes.c_char_p(header), 0, 0), "filtering system calls")
+
+
+def git_traps(project: Path) -> str:
+    """Return a checksum of the git files that make git run programs outside the lock."""
+    digest = hashlib.sha256()
+    folder = project / ".git"
+    for path in [folder / "config", folder / "config.worktree", *sorted((folder / "hooks").glob("*"))]:
+        if path.is_file():
+            digest.update(str(path).encode() + b"\0" + path.read_bytes() + b"\0" + str(path.stat().st_mode).encode())
+    return digest.hexdigest()
+
+
+def write_config(folder: Path, server: str, models: list[str], context: int) -> None:
+    """Write the only provider file the agent sees: the project's own file is not read."""
+    provider = {"name": "local", "baseUrl": server, "models": models, "contextWindow": context}
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "agents.config.json").write_text(json.dumps({"pdm": {"providers": [provider]}}, indent=2) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run PDM Code locked to one project folder.")
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--server", default=DEFAULT_SERVER, help=f"model server by number, not name (default {DEFAULT_SERVER})")
+    parser.add_argument("--models", default="", help="model names, separated by commas; the first is the default")
+    parser.add_argument("--context", type=int, default=32768, help="tokens one chat may use (default 32768)")
+    parser.add_argument("--port", type=int, action="append", default=[], help="also allow TCP connections to this port")
+    parser.add_argument("--read", type=Path, action="append", default=[], help="also allow reading this folder")
+    parser.add_argument("--online", action="store_true", help="open the network, to install packages; files stay locked")
+    # Split by hand: argparse would take the command's own options as ours.
+    given = sys.argv[1:]
+    split = given.index("--") if "--" in given else len(given)
+    options, command = parser.parse_args(given[:split]), given[split + 1:]
+
+    if platform.system() != "Linux" or platform.machine() not in SYSCALLS:
+        stop("needs Linux on x86_64 or arm64")
+    abi = libc.syscall(CREATE_RULESET, None, ctypes.c_size_t(0), 1)
+    if abi < MIN_ABI:
+        stop(f"needs Landlock version {MIN_ABI} (Linux 6.12 or newer), this kernel has {max(abi, 0)}")
+    project = options.project.expanduser().resolve()
+    if not project.is_dir():
+        stop(f"no such folder: {project}")
+    state = STATE.expanduser().resolve()
+    for private in (Path.home().resolve(), state):
+        if private.is_relative_to(project):
+            stop(f"{project} contains {private}: choose one project folder")
+
+    node = shutil.which("node")
+    name = f"{project.name}-{hashlib.sha256(str(project).encode()).hexdigest()[:8]}"
+    home = state / name
+    temporary = home / "tmp"
+    temporary.mkdir(parents=True, exist_ok=True)
+    state.chmod(0o700)
+    path = ["/usr/local/bin", "/usr/bin", "/bin"]
+    readable = [Path(folder) for folder in SYSTEM_FOLDERS] + [CHECKOUT]
+    readable += [folder.expanduser().resolve() for folder in options.read]
+    if node:
+        path.insert(0, str(Path(node).parent))
+        readable.append(Path(node).resolve().parent.parent)
+    environment = {key: os.environ[key] for key in KEPT_VARIABLES if key in os.environ}
+    environment |= {"HOME": str(home), "TMPDIR": str(temporary), "PATH": ":".join(path), "SHELL": "/bin/sh",
+                    "PDM_OFFLINE": "1", "PDM_CONFIG_DIR": str(home / "config"), "PDM_DATA_DIR": str(home / "data")}
+    if options.models:
+        write_config(home / "config", options.server, options.models.split(","), options.context)
+    if not command:
+        if not node or not (CHECKOUT / "dist/cli.js").exists():
+            stop("build PDM Code first: ./pdm --version")
+        if not options.models:
+            stop("name the models: --models first-model,second-model")
+        command = [node, str(CHECKOUT / "dist/cli.js"), "--provider", "local", "--model", options.models.split(",")[0]]
+    address = urlsplit(options.server)
+    ports = [address.port or (443 if address.scheme == "https" else 80), *options.port]
+
+    before = git_traps(project)
+    child = os.fork()
+    if child == 0:
+        os.chdir(project)
+        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+        checked(libc.prctl(38, 1, 0, 0, 0), "refusing new privileges")
+        landlock(readable, [project, home], ports, options.online)
+        filter_system_calls(options.online)
+        try:
+            os.execvpe(command[0], command, environment)
+        except OSError as error:
+            print(f"pdm-sandbox: cannot start {command[0]}: {error.strerror}", file=sys.stderr)
+            os._exit(127)
+    # The command handles Ctrl+C itself; this process waits to report at the end.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, lambda *_: os.kill(child, signal.SIGTERM))
+    code = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    if git_traps(project) != before:
+        print("pdm-sandbox: WARNING: .git/config or .git/hooks changed during this run.\n"
+              "Git runs programs named there outside the lock: read them before you use git here.", file=sys.stderr)
+    return code if code >= 0 else 128 - code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
