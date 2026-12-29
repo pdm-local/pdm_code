@@ -50,6 +50,7 @@ export async function fetchModels(
 	options: FetchModelsOptions = {},
 ): Promise<FetchModelsResult> {
 	const {timeoutMs = 5000} = options;
+	let tried = baseUrl;
 
 	try {
 		let normalizedUrl = baseUrl.trim().replace(/\/$/, '');
@@ -100,6 +101,7 @@ export async function fetchModels(
 			}
 		}
 
+		tried = endpoint;
 		const controller = new AbortController();
 		const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -140,13 +142,38 @@ export async function fetchModels(
 		return {success: true, models};
 	} catch (err) {
 		if (err instanceof Error && err.name === 'AbortError') {
-			return {success: false, models: [], error: 'Connection timed out'};
+			return {
+				success: false,
+				models: [],
+				error: `Connection timed out after ${timeoutMs / 1000} s\n${describeAddress(tried)}`,
+			};
 		}
 		return {
 			success: false,
 			models: [],
-			error: formatError(err),
+			error: `${formatError(err)}${causeCode(err)}\n${describeAddress(tried)}`,
 		};
+	}
+}
+
+/** Node only says "fetch failed"; the reason, such as ECONNREFUSED, is in the cause. */
+function causeCode(err: unknown): string {
+	const cause = err instanceof Error ? err.cause : undefined;
+	const code = (cause as {code?: unknown} | undefined)?.code;
+	return typeof code === 'string' ? ` (${code})` : '';
+}
+
+/** The address that was asked, so a typing mistake shows. Never a password in it. */
+function describeAddress(endpoint: string): string {
+	try {
+		const {protocol, host, pathname, port} = new URL(endpoint);
+		const hint =
+			protocol === 'https:' && port
+				? '\nMost servers on your own network need http://, not https://.'
+				: '';
+		return `Tried: ${protocol}//${host}${pathname}${hint}`;
+	} catch {
+		return 'The address is not a valid URL.';
 	}
 }
 

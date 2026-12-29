@@ -501,7 +501,12 @@ export function ProviderStep({
 		setMode('fetching-models');
 
 		try {
-			const result = await fetchModels(baseUrl, apiCompatibility, apiKey);
+			const ownServer =
+				selectedTemplate.localServer || selectedTemplate.readsContext;
+			const result = await fetchModels(baseUrl, apiCompatibility, apiKey, {
+				// The first contact over a VPN or with a sleeping machine is slow.
+				timeoutMs: ownServer ? 20_000 : undefined,
+			});
 
 			if (!isMountedRef.current) return;
 
