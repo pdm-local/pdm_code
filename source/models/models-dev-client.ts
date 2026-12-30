@@ -4,11 +4,13 @@
  */
 
 import {request} from 'undici';
+import {loadAllProviderConfigs} from '@/config/mcp-config-loader';
 import {TIMEOUT_HTTP_BODY_MS, TIMEOUT_HTTP_HEADERS_MS} from '@/constants';
 import type {AIProviderConfig, ProviderConfig} from '@/types/config';
 import {formatError} from '@/utils/error-formatter';
 import {getLogger} from '@/utils/logging';
 import {createSessionOverride} from '@/utils/session-override';
+import {isLocalURL} from '@/utils/url-utils';
 import {readCache, writeCache} from './models-cache.js';
 import type {
 	ModelInfo,
@@ -19,9 +21,10 @@ import type {
 } from './models-types.js';
 import {getOllamaVisionCapability} from './ollama-capabilities.js';
 import {
+	getServerContextLength,
 	getServerVisionCapability,
 	listServerVisionModels,
-} from './server-modalities.js';
+} from './server-models.js';
 
 const MODELS_DEV_API_URL = 'https://models.dev/api.json';
 
@@ -243,6 +246,19 @@ function isOfflineMode(): boolean {
 }
 
 /**
+ * True when every configured provider is a server the user runs. models.dev
+ * describes hosted models, so there is nothing to ask it then, and nothing
+ * leaves the user's network.
+ */
+function usesOnlyOwnServers(): boolean {
+	const providers = loadAllProviderConfigs();
+	return (
+		providers.length > 0 &&
+		providers.every(({baseUrl}) => baseUrl && isLocalURL(baseUrl))
+	);
+}
+
+/**
  * Get models data, preferring cache if valid
  */
 function getModelsData(): Promise<ModelsDevDatabase | null> {
@@ -257,6 +273,11 @@ function getModelsData(): Promise<ModelsDevDatabase | null> {
 			// The one request PDM Code makes on its own to a third party; an
 			// offline session runs on whatever cache it has, or without one.
 			if (isOfflineMode()) return null;
+			if (usesOnlyOwnServers()) {
+				// Not remembered: a hosted provider may be added in this session.
+				modelsDataMemo = null;
+				return null;
+			}
 
 			// Fetch fresh data if cache is invalid
 			return fetchModelsData();
@@ -428,6 +449,7 @@ export function resetSessionContextLimit(): void {
 
 export type ContextLimitSource =
 	| 'session'
+	| 'server'
 	| 'provider-model-config'
 	| 'provider-config'
 	| 'env'
@@ -487,11 +509,14 @@ function getProviderConfiguredContextLimit(
  * Get context limit for a model.
  * Resolution order:
  * 1. Session override (from /context-max command)
- * 2. Provider model config override
- * 3. Provider default context window
- * 4. PDM_CONTEXT_LIMIT env variable
- * 5. models.dev lookup / hardcoded Ollama defaults
- * 6. null (unknown)
+ * 2. What the user's own server says it serves, at most the provider default
+ *    context window. Asked live, so a server started with a larger or smaller
+ *    context needs no new setup.
+ * 3. Provider model config override
+ * 4. Provider default context window
+ * 5. PDM_CONTEXT_LIMIT env variable
+ * 6. models.dev lookup / hardcoded Ollama defaults
+ * 7. null (unknown)
  */
 export async function resolveModelContextLimit(
 	modelId: string,
@@ -502,6 +527,18 @@ export async function resolveModelContextLimit(
 		const sessionLimit = contextLimitSession.get();
 		if (sessionLimit !== null) {
 			return {limit: sessionLimit, source: 'session'};
+		}
+
+		const served = await getServerContextLength(
+			providerBaseUrl(options.providerConfig),
+			modelId,
+			providerApiKey(options.providerConfig),
+		);
+		if (served !== null) {
+			const cap = options.providerConfig?.contextWindow;
+			return cap && cap > 0 && cap < served
+				? {limit: cap, source: 'provider-config'}
+				: {limit: served, source: 'server'};
 		}
 
 		const providerConfiguredLimit = getProviderConfiguredContextLimit(

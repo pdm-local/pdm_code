@@ -1,10 +1,14 @@
 import {createServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import test from 'ava';
-import {getModelVisionSupport, listVisionModels} from '@/models/index';
-import {resetServerModalityCache} from './server-modalities';
+import {
+	getModelVisionSupport,
+	listVisionModels,
+	resolveModelContextLimit,
+} from '@/models/index';
+import {resetServerModelCache} from './server-models';
 
-test.beforeEach(() => resetServerModalityCache());
+test.beforeEach(() => resetServerModelCache());
 
 /** A stand-in for llama.cpp's model list. */
 async function withServer(
@@ -25,9 +29,11 @@ async function withServer(
 					{
 						id: 'some-seeing-model',
 						architecture: {input_modalities: ['text', 'image']},
+						context_length: 1048576,
 					},
 					{id: 'gemma3-blind', architecture: {input_modalities: ['text']}},
 					{id: 'some-silent-model'},
+					{id: 'other-engine-model', max_model_len: 40960},
 				],
 			}),
 		);
@@ -72,4 +78,40 @@ test.serial('a server that does not answer leaves the question open', async t =>
 
 test.serial('a hosted provider is never asked', async t => {
 	t.deepEqual(await listVisionModels(provider('https://api.example.org/v1')), []);
+});
+
+test.serial('the size the server reports replaces the stored one', async t => {
+	await withServer(async baseUrl => {
+		const stored = {
+			...provider(baseUrl),
+			contextWindows: {'some-seeing-model': 131072, 'some-silent-model': 9000},
+		};
+		const resolve = (model: string, extra = {}) =>
+			resolveModelContextLimit(model, {providerConfig: {...stored, ...extra}});
+
+		t.deepEqual(await resolve('some-seeing-model'), {
+			limit: 1048576,
+			source: 'server',
+		});
+		t.is((await resolve('other-engine-model')).limit, 40960);
+		// The server does not say: the stored size stays.
+		t.is((await resolve('some-silent-model')).limit, 9000);
+		// A provider-wide limit set by hand is a ceiling, not a claim.
+		t.is((await resolve('some-seeing-model', {contextWindow: 65536})).limit, 65536);
+		t.is((await resolve('some-seeing-model', {contextWindow: 2097152})).limit, 1048576);
+	});
+});
+
+test.serial('without an answer the stored size is used', async t => {
+	await withServer(async baseUrl => {
+		const providerConfig = {
+			...provider(baseUrl),
+			contextWindows: {'some-seeing-model': 131072},
+		};
+		t.is(
+			(await resolveModelContextLimit('some-seeing-model', {providerConfig}))
+				.limit,
+			131072,
+		);
+	}, 500);
 });

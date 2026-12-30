@@ -95,6 +95,7 @@ test('isLocalURL counts a server on the private network as local', t => {
 		'http://[fd00::1]/v1',
 		'http://[fe80::1]',
 		'http://gpu-box.local/v1',
+		'http://gpu-box.example-net.ts.net:8090/v1',
 	]) {
 		t.true(isLocalURL(url), url);
 	}

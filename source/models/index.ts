@@ -9,3 +9,4 @@ export {
 	setSessionContextLimit,
 } from './models-dev-client.js';
 export type {VisionSupport} from './models-types.js';
+export {getServerEffortLevels} from './server-models.js';

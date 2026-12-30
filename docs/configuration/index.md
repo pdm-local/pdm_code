@@ -84,11 +84,14 @@ See `.env.example` for setup instructions.
 PDM Code resolves a model's context limit in this order:
 
 1. Session override from `/context-max` or `--context-max`
-2. Provider `contextWindows[model]` in `agents.config.json`
-3. Provider `contextWindow` in `agents.config.json`
-4. `PDM_CONTEXT_LIMIT`
-5. models.dev metadata
-6. Built-in Ollama fallback map
+2. The size your own server reports in its model list (`context_length` in llama.cpp, `max_model_len` in vLLM), but never more than the provider's `contextWindow` if you set one
+3. Provider `contextWindows[model]` in `agents.config.json`
+4. Provider `contextWindow` in `agents.config.json`
+5. `PDM_CONTEXT_LIMIT`
+6. models.dev metadata
+7. Built-in Ollama fallback map
+
+The server is asked while PDM Code runs, at most every 5 minutes. When you give a model a larger or smaller context on the server, you do not have to repeat the setup.
 
 This lets you persist context limits for unknown or local models without reapplying `/context-max` every session.
 

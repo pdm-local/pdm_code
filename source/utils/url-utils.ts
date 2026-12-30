@@ -35,7 +35,7 @@ function isPrivateIPv6(host: string): boolean {
  * Check if a URL points to a server the user runs themselves: this machine
  * (localhost, 127.0.0.1, 0.0.0.0, ::1) or one on their own network by
  * address (private IPv4 ranges, the mesh VPN range 100.64/10, IPv6
- * unique-local and link-local) or by `.local` mDNS name. Such a server gets
+ * unique-local and link-local) or by name (`.local`, `.ts.net`). Such a server gets
  * the long local timeout, needs no API key, and is probed by the wizard and
  * /doctor. A model on a GPU box down the hall is as slow to load and as free
  * as one on localhost.
@@ -49,7 +49,8 @@ export function isLocalURL(url: string): boolean {
 				LOCAL_HOSTNAMES.has(host) ||
 				isPrivateIPv4(host) ||
 				isPrivateIPv6(host) ||
-				host.endsWith('.local')
+				host.endsWith('.local') ||
+				host.endsWith('.ts.net')
 			);
 		}
 	} catch {

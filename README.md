@@ -2,8 +2,9 @@
 
 A terminal coding agent that runs against your own models. Point it at a local Ollama
 server and your code and prompts go to that server only: no cloud account, no API key,
-no telemetry. The one request it makes on its own is a weekly download of the public
-model list from models.dev (context sizes and prices); `PDM_OFFLINE=1` stops it.
+no telemetry. With a hosted provider it also downloads, once a week, the public
+model list from models.dev (context sizes and prices); `PDM_OFFLINE=1` stops it. See
+[Privacy](docs/features/privacy.md) for what is stored and where.
 
 It also speaks to any OpenAI-compatible endpoint, and to Anthropic and Google directly,
 if you would rather mix local and hosted models.

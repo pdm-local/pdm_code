@@ -68,6 +68,7 @@ export async function handleContextMaxCommand(
 
 	const sourceLabels = {
 		session: 'session override',
+		server: 'reported by the server',
 		'provider-model-config': 'provider model config',
 		'provider-config': 'provider config',
 		env: 'PDM_CONTEXT_LIMIT env',

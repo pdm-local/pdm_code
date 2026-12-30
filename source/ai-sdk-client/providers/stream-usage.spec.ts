@@ -6,6 +6,11 @@ import {AISDKClient} from '../ai-sdk-client';
 test('a streamed reply asks for token counts and returns them', async t => {
 	const bodies: Array<{stream_options?: unknown}> = [];
 	const server = createServer((request, response) => {
+		// The client also asks for the model list.
+		if (request.method === 'GET') {
+			response.writeHead(404).end();
+			return;
+		}
 		let body = '';
 		request.on('data', chunk => {
 			body += chunk;
