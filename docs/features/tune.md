@@ -82,11 +82,27 @@ Fine-tune the model's generation parameters:
 
 Press **Enter** on a parameter to cycle through values. Select **Reset All to Defaults** to clear all parameter overrides.
 
+### Thinking level
+
+`/effort` sets how much the current model thinks before it answers. It works without `/tune` and is saved per provider and model:
+
+```bash
+/effort            # show the level, and the ones this model accepts
+/effort xhigh      # off, minimal, low, medium, high, xhigh or max
+/effort --reset    # back to the model's own default
+```
+
+Models accept different levels, and a server refuses one the model does not have. PDM Code then uses the nearest lower one. llama.cpp lists the levels of a loaded model, so `/effort` can show them. `/status` shows the level next to the model.
+
+To set levels in `agents.config.json`, for example for a subagent's model, use `reasoningEfforts` on the provider: `{"big-model": "xhigh", "fast-model": "high"}`. `/effort` wins over it. More thinking takes more time and context, and does not help every task.
+
+On a server of your own, PDM Code also sends the model's thinking since your last message back to it, so it can go on from its own plan after a tool call. `"sendReasoning": false` on the provider turns that off, and `true` turns it on for a hosted one.
+
 ### Provider-specific parameters
 
 Some providers accept additional reasoning controls that are configured through `agents.config.json` rather than the `/tune` modal:
 
-- **`reasoningEffort`** / **`reasoningSummary`**, reasoning controls for OpenAI Responses API models (GPT-5, o-series) via the `chatgpt-codex` provider. `reasoningEffort` is also forwarded to OpenRouter as `reasoning.effort`.
+- **`reasoningEffort`** / **`reasoningSummary`**, reasoning controls for OpenAI Responses API models (GPT-5, o-series) via the `chatgpt-codex` provider. `reasoningEffort` is also forwarded to OpenRouter as `reasoning.effort`, and to other OpenAI-compatible servers as `reasoning_effort`. `/effort` wins over it.
 
 OpenRouter exposes additional always-on request body fields (provider routing, plugins, service tier, fallback models, etc) on the provider config itself, see [OpenRouter request options](../configuration/providers/openrouter.md#openrouter-request-options). Those settings are not tied to tune and apply on every request.
 

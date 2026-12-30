@@ -63,6 +63,12 @@ export const lazyCommands: LazyCommand[] = [
 		load: () => import('@/commands/context-max').then(m => m.contextMaxCommand),
 	},
 	{
+		name: 'effort',
+		description:
+			'Set how much the current model thinks (e.g. /effort xhigh, --reset for its default)',
+		load: () => import('@/commands/effort').then(m => m.effortCommand),
+	},
+	{
 		name: 'copy',
 		description: 'Copy the last assistant response to the clipboard',
 		load: () => import('@/commands/copy').then(m => m.copyCommand),

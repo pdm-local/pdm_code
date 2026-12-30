@@ -135,8 +135,15 @@ export function withCacheBreakpoints(
  * Order matters: filtering first means pairing is computed over exactly the
  * set the provider receives. The corollary is that a display-only message
  * carrying tool_calls would take its answering tool results down with it, * that combination is a bug, so warn loudly rather than fail silently.
+ *
+ * `sendReasoning` returns the model's thinking since the last user message, so
+ * it can go on from its own plan after a tool call. Older thinking is left out:
+ * it costs context, and models are trained without it.
  */
-export function convertToModelMessages(messages: Message[]): ModelMessage[] {
+export function convertToModelMessages(
+	messages: Message[],
+	options: {sendReasoning?: boolean} = {},
+): ModelMessage[] {
 	const modelFacing = filterModelFacing(messages);
 	if (modelFacing.length !== messages.length) {
 		for (const msg of messages) {
@@ -151,7 +158,11 @@ export function convertToModelMessages(messages: Message[]): ModelMessage[] {
 			}
 		}
 	}
-	return dropOrphanedToolResults(modelFacing).map((msg): ModelMessage => {
+	const kept = dropOrphanedToolResults(modelFacing);
+	const taskStart = options.sendReasoning
+		? kept.map(msg => msg.role).lastIndexOf('user')
+		: kept.length;
+	return kept.map((msg, index): ModelMessage => {
 		if (msg.role === 'tool') {
 			// Convert to AI SDK tool-result format
 			// AI SDK expects: { role: 'tool', content: [{ type: 'tool-result', toolCallId, toolName, output }] }
@@ -228,6 +239,10 @@ export function convertToModelMessages(messages: Message[]): ModelMessage[] {
 			// Build content array
 			const content: AssistantContent = [];
 
+			if (msg.reasoning && index > taskStart) {
+				content.push({type: 'reasoning', text: msg.reasoning});
+			}
+
 			// Add text content if present
 			if (msg.content) {
 				content.push({
@@ -249,7 +264,7 @@ export function convertToModelMessages(messages: Message[]): ModelMessage[] {
 			}
 
 			// If no content at all, add empty text to avoid empty message
-			if (content.length === 0) {
+			if (!msg.content && !msg.tool_calls?.length) {
 				content.push({
 					type: 'text',
 					text: '',

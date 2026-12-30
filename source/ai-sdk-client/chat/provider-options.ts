@@ -1,3 +1,4 @@
+import type {ReasoningEffort} from '@/types/config';
 import type {AIProviderConfig, ModelParameters} from '@/types/index';
 import {isOpenRouterProvider} from '../providers/openrouter.js';
 
@@ -33,14 +34,16 @@ export function isPromptCachingEnabled(
 /**
  * Build the `providerOptions` value for a streamText/generateText call.
  *
- * Currently handles two providers:
+ * `effort` is the thinking level for this model (see reasoning-effort.ts).
+ *
+ * Currently handles three kinds of provider:
  *   - chatgpt-codex: requires `instructions`, `store: false`, and reasoning
  *     controls under the `openai` provider key (Responses API).
  *   - openrouter: forwards `provider`, `reasoning`, `plugins`, `models`,
  *     `service_tier`, `route`, and `user` into the request body via the
- *     `openrouter` provider key. The top-level `reasoningEffort` (from
- *     ModelParameters / `/tune`) is mapped to `reasoning.effort` when the
+ *     `openrouter` provider key. `effort` is mapped to `reasoning.effort` when the
  *     user has not provided a more specific `openrouter.reasoning` block.
+ *   - any other openai-compatible server: `effort` as `reasoning_effort`.
  *
  * OpenRouter options come from `providerConfig.openrouter` (always-on, set
  * in agents.config.json), not from tune, so they aren't dropped when the
@@ -53,13 +56,14 @@ export function buildProviderOptions(
 	providerConfig: AIProviderConfig,
 	systemContent: string,
 	modelParameters: ModelParameters | undefined,
+	effort: ReasoningEffort | undefined = modelParameters?.reasoningEffort,
 ): ProviderOptions | undefined {
 	if (providerConfig.sdkProvider === 'chatgpt-codex') {
 		return {
 			openai: {
 				...(systemContent ? {instructions: systemContent} : {}),
 				store: false,
-				reasoningEffort: modelParameters?.reasoningEffort ?? 'medium',
+				reasoningEffort: effortForRequest(effort) ?? 'medium',
 				reasoningSummary: modelParameters?.reasoningSummary ?? 'auto',
 			},
 		};
@@ -67,7 +71,7 @@ export function buildProviderOptions(
 
 	if (isOpenRouterProvider(providerConfig.name)) {
 		const openrouter = providerConfig.openrouter;
-		const reasoning = buildOpenRouterReasoning(openrouter, modelParameters);
+		const reasoning = buildOpenRouterReasoning(openrouter, effort);
 
 		// Start from the generic escape-hatch so typed fields below can
 		// override anything the user happened to spell the same way.
@@ -102,22 +106,34 @@ export function buildProviderOptions(
 		return {openrouter: payload};
 	}
 
+	const sdk = providerConfig.sdkProvider ?? 'openai-compatible';
+	if (effort && sdk === 'openai-compatible') {
+		return {openaiCompatible: {reasoningEffort: effortForRequest(effort)}};
+	}
+
 	return undefined;
+}
+
+/** The word for "no thinking" in the OpenAI API is `none`. */
+function effortForRequest(
+	effort: ReasoningEffort | undefined,
+): string | undefined {
+	return effort === 'off' ? 'none' : effort;
 }
 
 /**
  * Resolve OpenRouter's `reasoning` body field by merging the top-level
- * `reasoningEffort` shortcut (from ModelParameters / `/tune`) with the more
+ * thinking level (from `/effort` or `/tune`) with the more
  * granular `openrouter.reasoning` block on the provider config. The
  * provider-config block wins on key conflicts so always-on routing rules
  * aren't accidentally overridden by transient session state.
  */
 function buildOpenRouterReasoning(
 	openrouter: AIProviderConfig['openrouter'],
-	modelParameters: ModelParameters | undefined,
+	effort: ReasoningEffort | undefined,
 ): Record<string, unknown> | undefined {
 	const explicit = openrouter?.reasoning;
-	const effortShortcut = modelParameters?.reasoningEffort;
+	const effortShortcut = effortForRequest(effort);
 
 	if (!explicit && !effortShortcut) return undefined;
 

@@ -13,7 +13,7 @@ scripts/pdm-sandbox ~/my-project --server http://127.0.0.1:8080/v1 --models firs
 scripts/pdm-sandbox ~/my-project -- pnpm test    # any other command
 ```
 
-Give the server by number, not by name: name lookups are blocked. `--context` is the number of tokens the server gives one chat.
+Give the server by number, not by name: name lookups are blocked. `--context` is the most tokens one chat may use; a server that reports less is believed. `--effort high` sets the [thinking level](tune.md#thinking-level).
 
 ## What the agent can reach
 

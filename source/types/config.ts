@@ -17,6 +17,10 @@ export interface AIProviderConfig {
 	models: string[];
 	contextWindow?: number;
 	contextWindows?: Record<string, number>;
+	/** Thinking level per model, see `/effort`. */
+	reasoningEfforts?: Record<string, ReasoningEffort>;
+	/** Send the model's own thinking back within a task. Default: own servers. */
+	sendReasoning?: boolean;
 	requestTimeout?: number;
 	socketTimeout?: number;
 	maxRetries?: number; // Maximum number of retries for failed requests (default: 2)
@@ -58,6 +62,10 @@ export interface ProviderConfig {
 	models: string[];
 	contextWindow?: number;
 	contextWindows?: Record<string, number>;
+	/** Thinking level per model, see `/effort`. */
+	reasoningEfforts?: Record<string, ReasoningEffort>;
+	/** Send the model's own thinking back within a task. Default: own servers. */
+	sendReasoning?: boolean;
 	requestTimeout?: number;
 	socketTimeout?: number;
 	maxRetries?: number; // Maximum number of retries for failed requests (default: 2)
@@ -178,6 +186,10 @@ export interface AppConfig {
 		models: string[];
 		contextWindow?: number;
 		contextWindows?: Record<string, number>;
+		/** Thinking level per model, see `/effort`. */
+		reasoningEfforts?: Record<string, ReasoningEffort>;
+		/** Send the model's own thinking back within a task. Default: own servers. */
+		sendReasoning?: boolean;
 		requestTimeout?: number;
 		socketTimeout?: number;
 		maxRetries?: number; // Maximum number of retries for failed requests (default: 2)
@@ -286,6 +298,18 @@ export interface MCPServerConfig {
 // (see inferToolProfile); the rest are fixed tool subsets.
 export type ToolProfile = 'auto' | 'full' | 'minimal' | 'nano';
 
+/** Thinking levels, lowest first. Which ones a model accepts differs. */
+export const REASONING_EFFORTS = [
+	'off',
+	'minimal',
+	'low',
+	'medium',
+	'high',
+	'xhigh',
+	'max',
+] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
 // OpenRouter reasoning options. Forwarded into the request body as
 // `reasoning: { ... }`. See https://openrouter.ai/docs/use-cases/reasoning-tokens.
 export interface OpenRouterReasoning {
@@ -392,8 +416,9 @@ export interface ModelParameters {
 	// Reasoning controls. Applied as follows:
 	//   chatgpt-codex (OpenAI Responses API): mapped to providerOptions.openai.
 	//   openrouter: mapped to reasoning.effort in providerOptions.openrouter.
+	//   openai-compatible: sent as reasoning_effort.
 	//   Other providers ignore this field.
-	reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';
+	reasoningEffort?: ReasoningEffort;
 	reasoningSummary?: 'auto' | 'concise' | 'detailed';
 }
 
@@ -484,4 +509,6 @@ export interface UserPreferences {
 	 * small vision model.
 	 */
 	visionModel?: {provider: string; model: string};
+	/** Thinking level per provider and model, set with `/effort`. */
+	reasoningEfforts?: Record<string, Record<string, ReasoningEffort>>;
 }

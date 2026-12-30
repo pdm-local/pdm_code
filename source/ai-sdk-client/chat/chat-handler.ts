@@ -28,6 +28,7 @@ import {
 	startMetrics,
 } from '@/utils/logging/performance.js';
 import {getSafeMemory} from '@/utils/logging/safe-process.js';
+import {isLocalURL} from '@/utils/url-utils';
 import {
 	convertToModelMessages,
 	withCacheBreakpoints,
@@ -40,6 +41,10 @@ import {
 	buildProviderOptions,
 	isPromptCachingEnabled,
 } from './provider-options.js';
+import {
+	learnFromEffortError,
+	resolveReasoningEffort,
+} from './reasoning-effort.js';
 import {
 	createOnStepFinishHandler,
 	createPrepareStepHandler,
@@ -136,6 +141,11 @@ export async function handleChat(
 	// with no `cause`; without consulting this array the catch can't tell a
 	// network failure apart from a genuine empty model turn.
 	const streamingErrors: Error[] = [];
+	const effort = resolveReasoningEffort(
+		providerConfig,
+		currentModel,
+		modeOverrides?.modelParameters,
+	);
 
 	return await withNewCorrelationContext(async _context => {
 		try {
@@ -194,7 +204,11 @@ export async function handleChat(
 
 			// Convert messages to AI SDK v5 ModelMessage format
 			const promptCaching = isPromptCachingEnabled(providerConfig);
-			const convertedMessages = convertToModelMessages(finalNonSystemMessages);
+			const convertedMessages = convertToModelMessages(finalNonSystemMessages, {
+				sendReasoning:
+					providerConfig.sendReasoning ??
+					isLocalURL(providerConfig.config.baseURL ?? ''),
+			});
 			const modelMessages = promptCaching
 				? withCacheBreakpoints(convertedMessages, finalSystemContent)
 				: convertedMessages;
@@ -219,6 +233,7 @@ export async function handleChat(
 				providerConfig,
 				systemContent,
 				modeOverrides?.modelParameters,
+				effort,
 			);
 
 			const result = streamText({
@@ -519,6 +534,22 @@ export async function handleChat(
 					provider: providerConfig.name,
 				});
 				throw new Error('Operation was cancelled');
+			}
+
+			// The model has other thinking levels than the one asked for. Each
+			// refusal rules one level out, so this ends.
+			if (
+				learnFromEffortError(providerConfig, currentModel, effort, [
+					error,
+					...streamingErrors,
+				])
+			) {
+				logger.warn('Thinking level refused, trying the nearest one', {
+					model: currentModel,
+					refused: effort,
+					correlationId,
+				});
+				return await handleChat(params);
 			}
 
 			// Check if error indicates tool support issue and we haven't retried

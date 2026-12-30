@@ -27,6 +27,7 @@ Type `/` in the chat input to see available commands. All commands start with `/
 | `/agents` | List subagents. `/agents show <name>` for details, `/agents copy <name>` to customize (see [Subagents](subagents.md)) |
 | `/checkpoint` | Save and restore conversation snapshots (see [Checkpointing](checkpointing.md)) |
 | `/compact` | Compress message history to reduce context usage (see [Context Compression](context-compression.md)) |
+| `/effort` | Show or set how much the current model thinks: `/effort xhigh`, `/effort --reset`. Saved per model, see [Thinking level](tune.md#thinking-level) |
 | `/context-max` | Set maximum context length for the current session, or inspect the resolved context source. Also available as `--context-max` CLI flag |
 | `/exit` | Exit the application (alias: `/quit`) |
 | `/export` | Export current session to markdown file |

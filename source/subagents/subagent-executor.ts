@@ -605,6 +605,7 @@ export class SubagentExecutor {
 				role: 'assistant',
 				content: responseContent,
 				tool_calls: toolCalls,
+				reasoning: response.choices[0]?.message.reasoning,
 			});
 			if (agentId) {
 				streamingText = '';

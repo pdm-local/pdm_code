@@ -27,6 +27,7 @@ import {
 	handleSkillsCreate,
 	handleToolCreate,
 } from './handlers/create-handler';
+import {handleEffortCommand} from './handlers/effort-handler';
 import {handleRetryCommand} from './handlers/retry-handler';
 import {handleResumeCommand} from './handlers/session-handler';
 import {handleVisionModelCommand} from './handlers/vision-model-handler';
@@ -615,6 +616,7 @@ async function handleSlashCommand(
 
 	if (await handleCompactCommand(commandParts, options)) return;
 	if (await handleContextMaxCommand(commandParts, options)) return;
+	if (await handleEffortCommand(commandParts, options)) return;
 	if (await handleVisionModelCommand(commandParts, options)) return;
 	if (await handleCommandCreate(commandParts, options)) return;
 	if (await handleAgentCreate(commandParts, options)) return;

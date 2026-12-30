@@ -77,6 +77,8 @@ Use dedicated AI SDK packages for native API support, enabled via the `sdkProvid
 | `models` | Available model list for `/model` command |
 | `contextWindow` | Default context window in tokens for all models on this provider (optional) |
 | `contextWindows` | Per-model context window overrides in tokens, keyed by model name (optional) |
+| `reasoningEfforts` | Thinking level per model, keyed by model name: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` (optional), see [Thinking level](../../features/tune.md#thinking-level) |
+| `sendReasoning` | Send the model's thinking back to it within a task. Default: only on your own servers (optional) |
 | `sdkProvider` | AI SDK provider to use (see below, defaults to `openai-compatible`) |
 | `organizationId` | Organization ID for OpenAI (optional) |
 | `disableTools` | Disable tool calling for the entire provider (optional, boolean) |
@@ -89,7 +91,7 @@ Use dedicated AI SDK packages for native API support, enabled via the `sdkProvid
 
 ### Context Window Overrides
 
-`contextWindows` overrides `contextWindow` for exact model matches. Both are used only when no session override has been set with `/context-max` or `--context-max`.
+`contextWindows` overrides `contextWindow` for exact model matches. On a server of your own that reports its sizes, the reported size is used instead, and `contextWindow` is the most PDM Code will use of it. Both are used only when no session override has been set with `/context-max` or `--context-max`.
 
 ```json
 {

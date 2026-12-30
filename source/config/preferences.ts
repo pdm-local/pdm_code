@@ -1,7 +1,7 @@
-import {readFileSync, statSync, writeFileSync} from 'fs';
+import {chmodSync, readFileSync, statSync, writeFileSync} from 'fs';
 import type {TitleShape} from '@/components/ui/styled-title';
 import {getClosestConfigFile} from '@/config/index';
-import type {TuneConfig} from '@/types/config';
+import type {ReasoningEffort, TuneConfig} from '@/types/config';
 import type {UserPreferences} from '@/types/index';
 import type {PdmShape, ThemePreset} from '@/types/ui';
 import {logError} from '@/utils/message-queue';
@@ -115,7 +115,10 @@ export function savePreferences(preferences: UserPreferences): void {
 	invalidatePreferencesCache();
 
 	try {
-		writeFileSync(getPreferencesPath(), JSON.stringify(preferences, null, 2));
+		const path = getPreferencesPath();
+		writeFileSync(path, JSON.stringify(preferences, null, 2), {mode: 0o600});
+		// The mode above only counts for a new file.
+		chmodSync(path, 0o600);
 	} catch (error) {
 		logError(`Failed to save preferences: ${String(error)}`);
 		return;
@@ -190,6 +193,22 @@ export function getVisionModel():
 export function clearVisionModel(): void {
 	const preferences = loadPreferences();
 	delete preferences.visionModel;
+	savePreferences(preferences);
+}
+
+/** Set the thinking level of one model, or clear it with null. */
+export function updateReasoningEffort(
+	provider: string,
+	model: string,
+	effort: ReasoningEffort | null,
+): void {
+	const preferences = loadPreferences();
+	const {[model]: _previous, ...others} =
+		preferences.reasoningEfforts?.[provider] ?? {};
+	preferences.reasoningEfforts = {
+		...preferences.reasoningEfforts,
+		[provider]: effort ? {...others, [model]: effort} : others,
+	};
 	savePreferences(preferences);
 }
 

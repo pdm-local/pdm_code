@@ -43,6 +43,7 @@ export default memo(function Status({
 	autoCompactInfo,
 	gitStatus,
 	visionModel,
+	reasoningEffort,
 }: {
 	provider: string;
 	model: string;
@@ -69,6 +70,8 @@ export default memo(function Status({
 	gitStatus?: GitStatusSummary | null;
 	/** Vision delegate preference, resolved by the caller (see handleShowStatus). */
 	visionModel?: {provider: string; model: string};
+	/** Thinking level sent for this model, when one is set. */
+	reasoningEffort?: string;
 }) {
 	const {boxWidth, isNarrow, truncatePath} = useResponsiveTerminal();
 	const colors = getThemeColors(theme);
@@ -123,6 +126,7 @@ export default memo(function Status({
 					<Text color={colors.success}>
 						<Text bold={true}>Model: </Text>
 						{model}
+						{reasoningEffort && ` (thinking: ${reasoningEffort})`}
 					</Text>
 					{visionModel && (
 						<Text color={colors.secondary}>
@@ -226,6 +230,7 @@ export default memo(function Status({
 						<Text bold={true}>Provider: </Text>
 						{provider}, <Text bold={true}>Model: </Text>
 						{model}
+						{reasoningEffort && ` (thinking: ${reasoningEffort})`}
 					</Text>
 					{visionModel && (
 						<Text color={colors.secondary}>

@@ -208,6 +208,8 @@ export function loadProviderConfigs(): AIProviderConfig[] {
 		models: provider.models || [],
 		contextWindow: provider.contextWindow,
 		contextWindows: provider.contextWindows,
+		reasoningEfforts: provider.reasoningEfforts,
+		sendReasoning: provider.sendReasoning,
 		requestTimeout: provider.requestTimeout,
 		socketTimeout: provider.socketTimeout,
 		connectionPool: provider.connectionPool,

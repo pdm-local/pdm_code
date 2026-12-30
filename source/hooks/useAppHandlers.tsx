@@ -1,5 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import React from 'react';
+import {resolveReasoningEffort} from '@/ai-sdk-client/chat/reasoning-effort';
 import type {SettingsTabId} from '@/app/components/settings-constants';
 import {
 	createClearMessagesHandler,
@@ -407,6 +408,15 @@ export function useAppHandlers(props: UseAppHandlersProps): AppHandlers {
 			logger.debug('Failed to resolve git status for /status panel', {error});
 		}
 
+		const providerConfig = props.client?.getProviderConfig();
+		const reasoningEffort =
+			providerConfig &&
+			resolveReasoningEffort(
+				providerConfig,
+				props.currentModel,
+				props.tune?.enabled ? props.tune.modelParameters : undefined,
+			);
+
 		props.addToChatQueue(
 			<Status
 				key={generateKey('status')}
@@ -424,6 +434,7 @@ export function useAppHandlers(props: UseAppHandlersProps): AppHandlers {
 				// to terminal resize, and a preferences read in its render body
 				// would re-run on every resize event.
 				visionModel={getVisionModel()}
+				reasoningEffort={reasoningEffort}
 			/>,
 		);
 	}, [
@@ -438,6 +449,8 @@ export function useAppHandlers(props: UseAppHandlersProps): AppHandlers {
 		props.messages,
 		props.getMessageTokens,
 		props.addToChatQueue,
+		props.tune?.enabled,
+		props.tune?.modelParameters,
 		logger,
 	]);
 

@@ -155,9 +155,11 @@ def git_traps(project: Path) -> str:
     return digest.hexdigest()
 
 
-def write_config(folder: Path, server: str, models: list[str], context: int) -> None:
+def write_config(folder: Path, server: str, models: list[str], context: int, effort: str) -> None:
     """Write the only provider file the agent sees: the project's own file is not read."""
     provider = {"name": "local", "baseUrl": server, "models": models, "contextWindow": context}
+    if effort:
+        provider["reasoningEfforts"] = dict.fromkeys(models, effort)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "agents.config.json").write_text(json.dumps({"pdm": {"providers": [provider]}}, indent=2) + "\n", encoding="utf-8")
 
@@ -168,6 +170,7 @@ def main() -> int:
     parser.add_argument("--server", default=DEFAULT_SERVER, help=f"model server by number, not name (default {DEFAULT_SERVER})")
     parser.add_argument("--models", default="", help="model names, separated by commas; the first is the default")
     parser.add_argument("--context", type=int, default=32768, help="tokens one chat may use (default 32768)")
+    parser.add_argument("--effort", default="", help="how much the models think, for example high (default: each model's own level)")
     parser.add_argument("--port", type=int, action="append", default=[], help="also allow TCP connections to this port")
     parser.add_argument("--read", type=Path, action="append", default=[], help="also allow reading this folder")
     parser.add_argument("--online", action="store_true", help="open the network, to install packages; files stay locked")
@@ -205,7 +208,7 @@ def main() -> int:
     environment |= {"HOME": str(home), "TMPDIR": str(temporary), "PATH": ":".join(path), "SHELL": "/bin/sh",
                     "PDM_OFFLINE": "1", "PDM_CONFIG_DIR": str(home / "config"), "PDM_DATA_DIR": str(home / "data")}
     if options.models:
-        write_config(home / "config", options.server, options.models.split(","), options.context)
+        write_config(home / "config", options.server, options.models.split(","), options.context, options.effort)
     if not command:
         if not node or not (CHECKOUT / "dist/cli.js").exists():
             stop("build PDM Code first: ./pdm --version")
