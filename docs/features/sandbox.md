@@ -39,3 +39,12 @@ Only a short list of environment variables is passed on, so keys in your shell a
 - **The port on other machines.** The kernel filters by port, not by address, so the model server's port number is open to every address.
 - **The model server.** The agent can ask it anything you can.
 - **Bugs in the kernel.** A virtual machine is a stronger wall.
+
+## Without the Sandbox
+
+PDM Code has its own guards on every system. They catch mistakes and lower the risk, but a determined command can get around them, so the sandbox is the real wall.
+
+- **Secret files.** `read_file` and `search_document` ask first for files that usually hold keys: `.env` (not `.env.example`), private keys, `credentials.json`, `auth.json`, `.npmrc`, `.netrc`, and anything in `.ssh`, `.aws` or `.gnupg`. Only yolo mode skips the question, and a headless run stops instead. Content search leaves these files out and names them. An approved shell command can still read them, and so can an `@` mention you type.
+- **Your provider keys.** Shell commands and custom tools do not get `PDM_*` variables or the variables your settings read an `apiKey` from. Other variables are passed on.
+- **Deleting everything.** `rm` on `/`, `~` or `$HOME` is refused, however its options are written.
+- **Text from outside.** Web pages, search results and MCP results are labelled as outside content, and the model is told not to follow instructions in them. A model can still be fooled, so read what it asks you to approve.

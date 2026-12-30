@@ -1,6 +1,5 @@
 import {Box, Text} from 'ink';
 import React from 'react';
-
 import BashProgress from '@/components/bash-progress';
 import {isPdmCodeToolAlwaysAllowed} from '@/config/pdm-tools-config';
 import {TRUNCATION_OUTPUT_LIMIT} from '@/constants';
@@ -9,6 +8,7 @@ import {useTheme} from '@/hooks/useTheme';
 import {type BashExecutionState, bashExecutor} from '@/services/bash-executor';
 import type {PdmCodeToolExport} from '@/types/core';
 import {jsonSchema, tool} from '@/types/core';
+import {deletesWholeTree} from '@/utils/destructive-command';
 import {truncateToolResult} from '@/utils/truncate-tool-result';
 
 /**
@@ -153,13 +153,14 @@ const executeBashValidator = (args: {
 		/chmod\s+-R\s+000/i, // Remove all permissions recursively
 	];
 
-	for (const pattern of dangerousPatterns) {
-		if (pattern.test(command)) {
-			return Promise.resolve({
-				valid: false,
-				error: `Command contains potentially destructive operation: "${command}". This command is blocked for safety.`,
-			});
-		}
+	if (
+		deletesWholeTree(command) ||
+		dangerousPatterns.some(pattern => pattern.test(command))
+	) {
+		return Promise.resolve({
+			valid: false,
+			error: `Command contains potentially destructive operation: "${command}". This command is blocked for safety.`,
+		});
 	}
 
 	return Promise.resolve({valid: true});

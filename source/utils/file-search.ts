@@ -1,10 +1,10 @@
 import type {Dirent} from 'node:fs';
 import {lstat, readdir, readFile, stat} from 'node:fs/promises';
 import path from 'node:path';
-
 import {BINARY_FILE_EXTENSIONS} from '@/constants';
 import {loadGitignore} from '@/utils/gitignore-loader';
 import {isRealPathInside} from '@/utils/path-validation';
+import {isSecretFile} from '@/utils/secret-files';
 
 const MAX_CONTEXT_CONTENT_LENGTH = 1500;
 const MAX_MATCH_CONTENT_LENGTH = 300;
@@ -280,7 +280,13 @@ export async function searchProjectContents(
 	wholeWord?: boolean,
 	contextLines?: number,
 	timeoutMs: number = DEFAULT_SEARCH_TIMEOUT_MS,
-): Promise<{matches: SearchMatch[]; truncated: boolean}> {
+): Promise<{
+	matches: SearchMatch[];
+	truncated: boolean;
+	/** Files left out because they usually hold secrets. */
+	secretFiles: string[];
+}> {
+	const secretFiles: string[] = [];
 	const matches: SearchMatch[] = [];
 	let truncated = false;
 	const regex = buildSearchRegex(query, caseSensitive, wholeWord ?? false);
@@ -313,6 +319,11 @@ export async function searchProjectContents(
 					include &&
 					!matchesGlob(entry.relativePath, include, !includeHasSlash)
 				) {
+					return false;
+				}
+
+				if (isSecretFile(entry.absolutePath)) {
+					secretFiles.push(normalizePathForMatch(entry.relativePath));
 					return false;
 				}
 
@@ -391,5 +402,5 @@ export async function searchProjectContents(
 		clearTimeout(timer);
 	}
 
-	return {matches, truncated};
+	return {matches, truncated, secretFiles};
 }

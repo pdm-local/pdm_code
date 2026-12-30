@@ -3,6 +3,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {WebSocketClientTransport} from '@modelcontextprotocol/sdk/client/websocket.js';
 import {formatError} from '@/utils/error-formatter';
+import {labelOutsideContent} from '@/utils/outside-content';
 
 // Union type for all supported client transports
 type ClientTransport =
@@ -368,9 +369,9 @@ export class MCPClient {
 					),
 					execute: async (input, _options) => {
 						// dynamicTool passes 'input' as unknown, validate at runtime
-						return await this.callTool(
-							toolName,
-							input as Record<string, unknown>,
+						return labelOutsideContent(
+							`MCP server ${serverName}`,
+							await this.callTool(toolName, input as Record<string, unknown>),
 						);
 					},
 				});
@@ -434,7 +435,10 @@ export class MCPClient {
 				if (coreTool) {
 					// Create handler that calls this tool
 					const handler = async (args: Record<string, unknown>) => {
-						return this.callTool(toolName, args);
+						return labelOutsideContent(
+							`MCP server ${serverName}`,
+							await this.callTool(toolName, args),
+						);
 					};
 
 					// Medium risk: MCP tools require approval unless the server's

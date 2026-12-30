@@ -76,7 +76,7 @@ const executeSearchFileContents = async (
 	const contextLines = Math.min(args.contextLines ?? 0, MAX_CONTEXT_LINES);
 
 	try {
-		const {matches, truncated} = await searchProjectContents(
+		const {matches, truncated, secretFiles} = await searchProjectContents(
 			args.query,
 			searchRoot,
 			maxResults,
@@ -87,8 +87,13 @@ const executeSearchFileContents = async (
 			contextLines,
 		);
 
+		const skipped =
+			secretFiles.length > 0
+				? `\n\n[Not searched, may hold secrets: ${secretFiles.slice(0, 5).join(', ')}${secretFiles.length > 5 ? ` and ${secretFiles.length - 5} more` : ''}]`
+				: '';
+
 		if (matches.length === 0) {
-			return `No matches found for "${args.query}"`;
+			return `No matches found for "${args.query}"${skipped}`;
 		}
 
 		// Format results grep-style. Without context every match is a single
@@ -114,7 +119,7 @@ const executeSearchFileContents = async (
 					.map(match => `${match.file}:${match.line}:${match.content}`)
 					.join('\n');
 
-		return output.trim();
+		return output.trim() + skipped;
 	} catch (error: unknown) {
 		const errorMessage = formatError(error);
 		throw new Error(`Content search failed: ${errorMessage}`);

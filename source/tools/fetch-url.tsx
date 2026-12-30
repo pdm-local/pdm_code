@@ -1,5 +1,6 @@
 // `@nanocollective/get-md` (and its transitive chain: cheerio, turndown,
 // readability, domutils, entities) is loaded lazily inside the handler, // only users who actually invoke `fetch_url` pay the cost.
+
 import {Box, Text} from 'ink';
 import React from 'react';
 import {fetch as undiciFetch} from 'undici';
@@ -9,6 +10,7 @@ import type {PdmCodeToolExport} from '@/types/core';
 import {jsonSchema, tool} from '@/types/core';
 import {formatError} from '@/utils/error-formatter';
 import {assertPublicHttpUrl, publicOnlyAgent} from '@/utils/network-guard';
+import {labelOutsideContent} from '@/utils/outside-content';
 import {calculateTokens} from '@/utils/token-calculator';
 
 interface FetchArgs {
@@ -100,10 +102,13 @@ const executeFetchUrl = async (args: FetchArgs): Promise<string> => {
 		// Limit content size to prevent context overflow
 		if (content.length > MAX_URL_CONTENT_BYTES) {
 			const truncated = content.substring(0, MAX_URL_CONTENT_BYTES);
-			return `${truncated}\n\n[Content truncated - original size was ${content.length} characters]`;
+			return labelOutsideContent(
+				args.url,
+				`${truncated}\n\n[Content truncated - original size was ${content.length} characters]`,
+			);
 		}
 
-		return content;
+		return labelOutsideContent(args.url, content);
 	} catch (error: unknown) {
 		const message = formatError(error);
 		throw new Error(`Failed to fetch URL: ${message}`);

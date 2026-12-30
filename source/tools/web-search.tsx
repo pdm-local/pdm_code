@@ -1,6 +1,5 @@
 import {Box, Text} from 'ink';
 import React from 'react';
-
 import {getBraveSearchApiKey} from '@/config/pdm-tools-config';
 import {
 	DEFAULT_WEB_SEARCH_RESULTS,
@@ -11,6 +10,7 @@ import {useTerminalWidth} from '@/hooks/useTerminalWidth';
 import {useTheme} from '@/hooks/useTheme';
 import type {PdmCodeToolExport} from '@/types/core';
 import {jsonSchema, tool} from '@/types/core';
+import {labelOutsideContent} from '@/utils/outside-content';
 import {calculateTokens} from '@/utils/token-calculator';
 
 interface SearchArgs {
@@ -88,7 +88,7 @@ export const executeWebSearch = async (
 			formattedResults += '---\n\n';
 		}
 
-		return formattedResults;
+		return labelOutsideContent('web search', formattedResults);
 	} catch (error: unknown) {
 		if (
 			error instanceof Error &&

@@ -2,6 +2,10 @@
 
 # 1.30.0
 
+- `read_file` and `search_document` ask before opening files that usually hold secrets (`.env`, private keys, `credentials.json` and similar) in every mode except yolo, and content search leaves them out. A headless run stops instead of reading them.
+- Shell commands and custom tools no longer receive `PDM_*` variables or the variables provider settings read an `apiKey` from.
+- `rm` on `/`, `~` or `$HOME` is refused however its options are written. Before, only `rm -rf /` was.
+- Web pages, search results and MCP results are labelled as outside content, and the model is told not to follow instructions in them.
 - Updated dependencies with known vulnerabilities, among them `cross-spawn` (critical, Windows), `undici`, `ws`, `zod` and the MCP SDK.
 - Images work without setup on your own model server: PDM Code reads from its model list which models accept images (llama.cpp states this). `analyze_image` uses the current model when it can see, and otherwise names the models that can. Small models get the tool too.
 - Fixed requests failing after a switch to a model without vision when the conversation held an image: the image is left out for that model, with a note.

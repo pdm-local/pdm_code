@@ -13,6 +13,7 @@ import {
 	INTERVAL_BASH_PROGRESS_MS,
 	TIMEOUT_BASH_DEFAULT_MS,
 } from '@/constants';
+import {childEnv} from '@/utils/child-env';
 import {getSafeSessionCwd, setSessionCwd} from './session-cwd.js';
 
 const isWindows = platform === 'win32';
@@ -86,13 +87,18 @@ export class BashExecutor extends EventEmitter {
 				// which cmd.exe does not understand, so any quoted argument broke.
 				spawn('cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
 					cwd,
+					env: childEnv(),
 					windowsVerbatimArguments: true,
 				})
 			: // `detached` makes the child a process-group leader so cancel() can
 				// signal the whole tree (e.g. `pnpm test` -> node -> test runner),
 				// not just the `sh` wrapper. Without it a cancelled command's
 				// children keep running in the background.
-				spawn('sh', ['-c', spawnCommand], {cwd, detached: true});
+				spawn('sh', ['-c', spawnCommand], {
+					cwd,
+					env: childEnv(),
+					detached: true,
+				});
 
 		// Best-effort: a missed capture just leaves the cwd where it was.
 		const applyCapturedCwd = () => {

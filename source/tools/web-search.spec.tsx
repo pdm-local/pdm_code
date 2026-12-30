@@ -750,7 +750,8 @@ test('executeWebSearch formats markdown output correctly', async t => {
 
 	try {
 		const result = await executeWebSearch({query: 'test'}, 'test-key');
-		t.regex(result, /^# Web Search Results:/);
+		t.regex(result, /^<outside_content source="web search">/);
+		t.regex(result, /^# Web Search Results:/m);
 		t.regex(result, /^## \d+\./m);
 		t.regex(result, /\*\*URL:\*\*/);
 		t.regex(result, /^---$/m);

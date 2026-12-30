@@ -5,6 +5,7 @@ import {TRUNCATION_OUTPUT_LIMIT} from '@/constants';
 import {renderBody} from '@/custom-tools/template';
 import type {CustomToolMetadata} from '@/types/custom-tools';
 import type {ToolHandler} from '@/types/index';
+import {childEnv} from '@/utils/child-env';
 import {isRealPathInside} from '@/utils/path-validation';
 import {truncateToolResult} from '@/utils/truncate-tool-result';
 
@@ -186,7 +187,7 @@ export function resolveCwd(
 export function mergeEnv(
 	configured: Record<string, string> | undefined,
 ): NodeJS.ProcessEnv {
-	const base: NodeJS.ProcessEnv = {...process.env};
+	const base: NodeJS.ProcessEnv = childEnv();
 	if (!configured) return base;
 	for (const [k, v] of Object.entries(configured)) {
 		base[k] = expandVars(v);

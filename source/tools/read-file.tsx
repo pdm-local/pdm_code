@@ -27,6 +27,7 @@ import {
 	sparsePageNote,
 } from '@/utils/pdf';
 import {markFileSeen} from '@/utils/read-tracker';
+import {approveSecretRead} from '@/utils/secret-files';
 import {calculateTokens} from '@/utils/token-calculator';
 
 const executeReadFile = async (args: {
@@ -545,4 +546,5 @@ export const readFileTool: PdmCodeToolExport = {
 	formatter: readFileFormatter,
 	validator: readFileValidator,
 	readOnly: true,
+	approval: approveSecretRead,
 };

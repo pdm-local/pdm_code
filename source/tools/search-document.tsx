@@ -11,6 +11,7 @@ import {jsonSchema, tool} from '@/types/core';
 import {formatError} from '@/utils/error-formatter';
 import {getCachedFileContent} from '@/utils/file-cache';
 import {isValidFilePath, resolveFilePath} from '@/utils/path-validation';
+import {approveSecretRead} from '@/utils/secret-files';
 
 interface SearchDocumentArgs {
 	path: string;
@@ -160,4 +161,5 @@ export const searchDocumentTool: PdmCodeToolExport = {
 	formatter: searchDocumentFormatter,
 	validator: searchDocumentValidator,
 	readOnly: true,
+	approval: approveSecretRead,
 };

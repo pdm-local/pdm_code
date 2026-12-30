@@ -1,7 +1,8 @@
+import {markKeyVariable} from '@/utils/child-env';
 import {logError} from '@/utils/message-queue';
 
 // Expand environment variable references in a string
-function expandEnvVar(str: string): string {
+function expandEnvVar(str: string, isKey: boolean): string {
 	if (typeof str !== 'string') {
 		return str;
 	}
@@ -18,6 +19,7 @@ function expandEnvVar(str: string): string {
 		) => {
 			const varName = bracedVarName || unbracedVarName;
 			if (!varName) return '';
+			if (isKey) markKeyVariable(varName);
 
 			const envValue = process.env[varName];
 
@@ -39,13 +41,13 @@ function expandEnvVar(str: string): string {
 }
 
 // Recursively substitute environment variables in objects, arrays, and strings
-export function substituteEnvVars<T>(value: T): T {
+export function substituteEnvVars<T>(value: T, name?: string): T {
 	if (value === null || value === undefined) {
 		return value;
 	}
 
 	if (typeof value === 'string') {
-		return expandEnvVar(value) as T;
+		return expandEnvVar(value, name === 'apiKey') as T;
 	}
 
 	if (Array.isArray(value)) {
@@ -55,7 +57,7 @@ export function substituteEnvVars<T>(value: T): T {
 	if (typeof value === 'object') {
 		const result: Record<string, unknown> = {};
 		for (const [key, val] of Object.entries(value)) {
-			result[key] = substituteEnvVars(val);
+			result[key] = substituteEnvVars(val, key);
 		}
 
 		return result as T;

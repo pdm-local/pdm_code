@@ -895,10 +895,10 @@ test('read_file tool has correct name', t => {
 	t.is(readFileTool.name, 'read_file');
 });
 
-test('read_file tool does not require confirmation', t => {
-	// Read-only tools default to no approval (see resolveToolApproval).
+test('read_file tool does not require confirmation for ordinary files', t => {
 	t.true(readFileTool.readOnly);
-	t.is(readFileTool.approval, undefined);
+	const {approval} = readFileTool;
+	t.false(typeof approval === 'function' && approval({path: 'a.ts'}, 'normal'));
 });
 
 test('read_file tool has handler function', t => {
