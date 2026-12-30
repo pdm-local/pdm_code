@@ -15,6 +15,7 @@ import {
 } from '@/hooks/chat-handler/utils/tool-filters';
 import {computeToolCallSignature} from '@/hooks/chat-handler/utils/tool-signature';
 import {processToolUse} from '@/message-handler';
+import {withSubagentStatus} from '@/plain/subagent-status';
 import {color, write, writeError, writeLine, writeStatus} from '@/plain/writer';
 import {parseToolCalls} from '@/tool-calling/index';
 import {resolveToolApproval} from '@/tools/approval-policy';
@@ -555,12 +556,17 @@ export async function runPlainConversation(
 				writeStatus(`tool: ${toolCall.function.name}`);
 			}
 
-			const toolResult = await processToolUse(toolCall, {
-				abortSignal,
-				sessionId,
-				workingDirectory,
-				client,
-			});
+			const runTool = () =>
+				processToolUse(toolCall, {
+					abortSignal,
+					sessionId,
+					workingDirectory,
+					client,
+				});
+			const toolResult =
+				!isJson && toolCall.function.name === 'agent'
+					? await withSubagentStatus(writeStatus, runTool)
+					: await runTool();
 			toolResults.push(toolResult);
 			if (!toolResult.isError) {
 				observeSuccessfulLifecycleTool(walkthroughLifecycle, toolCall);

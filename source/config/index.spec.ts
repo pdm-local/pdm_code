@@ -636,6 +636,38 @@ test.serial('headless maxTurns ignores invalid env var', async t => {
 	);
 });
 
+test.serial('subagent limits have defaults and accept 0 and fractions', async t => {
+	const originalCwd = process.cwd();
+	const originalConfigDir = process.env.PDM_CONFIG_DIR;
+	const folder = join(headlessTestDir, 'subagent-limits');
+	mkdirSync(folder, {recursive: true});
+	const {reloadAppConfig: reload, getSubagentLimits} = await import(
+		'./index.js'
+	);
+	try {
+		process.chdir(folder);
+		process.env.PDM_CONFIG_DIR = join(folder, 'nonexistent-global');
+		for (const [subagents, expected] of [
+			[undefined, {maxTurns: 50, maxMinutes: 15}],
+			[{maxTurns: 0}, {maxTurns: 0, maxMinutes: 15}],
+			[{maxTurns: 7.6, maxMinutes: 2.5}, {maxTurns: 8, maxMinutes: 2.5}],
+			[{maxTurns: -1, maxMinutes: 'long'}, {maxTurns: 0, maxMinutes: 15}],
+		] as const) {
+			writeFileSync(
+				join(folder, 'agents.config.json'),
+				JSON.stringify({pdm: {subagents}}),
+			);
+			reload();
+			t.deepEqual(getSubagentLimits(), expected);
+		}
+	} finally {
+		process.chdir(originalCwd);
+		if (originalConfigDir === undefined) delete process.env.PDM_CONFIG_DIR;
+		else process.env.PDM_CONFIG_DIR = originalConfigDir;
+		reload();
+	}
+});
+
 // Tests for agent-loop retry limits (pdm.retries)
 async function withRetriesConfig(
 	subdir: string,

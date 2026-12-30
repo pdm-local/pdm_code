@@ -2,6 +2,7 @@
 
 # 1.30.0
 
+- A subagent now has a limit of 50 turns and 15 minutes (`pdm.subagents.maxTurns` and `maxMinutes`, `0` for none). Before, one that kept thinking or kept calling tools held up the main agent for as long as it ran. What it found is handed over, and time spent waiting for your approval does not count. Headless runs show which tools a subagent uses and that it is still working.
 - `/effort` sets how much the current model thinks (`off` to `max`), saved per model. Before, PDM Code sent no level to your own server, so each model used its default. If a model does not have the level, the nearest lower one it accepts is used. `reasoningEfforts` on a provider does the same from the settings file, and `pdm-sandbox` takes `--effort`.
 - On your own server, the model gets its own thinking of the current task back after each tool call, so it can go on from its plan. `sendReasoning` on a provider changes that.
 - Context sizes come from your own server while PDM Code runs, so a server started with a larger context needs no new setup. A `contextWindow` set by hand stays the upper limit.

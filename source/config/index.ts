@@ -18,6 +18,8 @@ import {
 	MAX_EMPTY_TURNS,
 	MAX_MALFORMED_RETRIES,
 	MAX_REPEATED_TOOL_CALLS,
+	MAX_SUBAGENT_MINUTES,
+	MAX_SUBAGENT_TURNS,
 } from '@/constants';
 import type {
 	AppConfig,
@@ -31,6 +33,7 @@ import type {
 	PasteConfig,
 	ProviderConfig,
 	RetryLimitsConfig,
+	SubagentLimitsConfig,
 	SystemPromptConfig,
 	TuneConfig,
 } from '@/types/index';
@@ -419,6 +422,26 @@ function loadRetryLimitsConfig(): RetryLimitsConfig {
 	);
 }
 
+// Load the limits for one subagent run from `pdm.subagents`. 0 switches a limit
+// off, so a negative number, which can only mean the same, becomes 0.
+function loadSubagentLimitsConfig(): SubagentLimitsConfig {
+	const atLeastZero = (value: unknown, fallback: number): number =>
+		typeof value === 'number' && Number.isFinite(value)
+			? Math.max(0, value)
+			: fallback;
+
+	return (
+		loadHierarchicalConfig('agents.config.json', 'subagents', config => {
+			const limits = config.pdm?.subagents;
+			if (!limits || typeof limits !== 'object') return null;
+			return {
+				maxTurns: Math.round(atLeastZero(limits.maxTurns, MAX_SUBAGENT_TURNS)),
+				maxMinutes: atLeastZero(limits.maxMinutes, MAX_SUBAGENT_MINUTES),
+			};
+		}) ?? {maxTurns: MAX_SUBAGENT_TURNS, maxMinutes: MAX_SUBAGENT_MINUTES}
+	);
+}
+
 // Load paste configuration and Returns default config if not specified
 function loadPasteConfig(): PasteConfig {
 	const defaults: PasteConfig = {
@@ -692,6 +715,7 @@ function loadAppConfig(): AppConfig {
 
 	// Load agent-loop retry limits
 	const retries = loadRetryLimitsConfig();
+	const subagents = loadSubagentLimitsConfig();
 
 	// Load paste configuration
 	const paste = loadPasteConfig();
@@ -724,6 +748,7 @@ function loadAppConfig(): AppConfig {
 		sessions,
 		headless,
 		retries,
+		subagents,
 		paste,
 		pdmTools,
 		alwaysAllow,
@@ -766,6 +791,15 @@ export function getRetryLimits(): RetryLimitsConfig {
 			retries?.maxRepeatedToolCalls ?? MAX_REPEATED_TOOL_CALLS,
 		maxEmptyTurns: retries?.maxEmptyTurns ?? MAX_EMPTY_TURNS,
 		maxMalformedRetries: retries?.maxMalformedRetries ?? MAX_MALFORMED_RETRIES,
+	};
+}
+
+/** Limits for one subagent run, read live like {@link getRetryLimits}. */
+export function getSubagentLimits(): SubagentLimitsConfig {
+	const limits = getAppConfig().subagents;
+	return {
+		maxTurns: limits?.maxTurns ?? MAX_SUBAGENT_TURNS,
+		maxMinutes: limits?.maxMinutes ?? MAX_SUBAGENT_MINUTES,
 	};
 }
 

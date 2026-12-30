@@ -241,6 +241,11 @@ export const MAX_MALFORMED_RETRIES = 2;
 // or allow another window; non-interactive and headless runs, which have nobody
 // to ask, stop with an actionable error.
 export const MAX_REPEATED_TOOL_CALLS = 3;
+// Defaults for `pdm.subagents` (see source/config/index.ts). Nobody watches a
+// subagent, and on a local model one that keeps thinking holds up the main
+// agent: in a test run it did so for 16 minutes, until the whole run was cut.
+export const MAX_SUBAGENT_TURNS = 50;
+export const MAX_SUBAGENT_MINUTES = 15;
 
 // === MCP ===
 export const TIMEOUT_MCP_DEFAULT_MS = 30_000;

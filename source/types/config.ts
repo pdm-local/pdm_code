@@ -135,6 +135,14 @@ export interface RetryLimitsConfig {
 	maxMalformedRetries: number;
 }
 
+// Limits for one subagent run. 0 means no limit.
+export interface SubagentLimitsConfig {
+	// Model turns. The last one has no tools and asks for the findings.
+	maxTurns: number;
+	// Minutes, without the time spent waiting for the user's approval.
+	maxMinutes: number;
+}
+
 // Custom system prompt configuration
 export interface SystemPromptConfig {
 	// "replace" overrides the entire built-in prompt; "append" adds to the end.
@@ -275,6 +283,9 @@ export interface AppConfig {
 
 	// Agent-loop retry limits (interactive conversation loop)
 	retries?: RetryLimitsConfig;
+
+	// How long one delegated subagent may run
+	subagents?: SubagentLimitsConfig;
 }
 
 // MCP Server configuration with source tracking

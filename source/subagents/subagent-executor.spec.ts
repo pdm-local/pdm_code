@@ -513,6 +513,164 @@ test.serial('retry cap honors a custom configured maxRepeatedToolCalls', async t
 	}
 });
 
+async function withSubagentLimits(
+	limits: {maxTurns: number; maxMinutes: number},
+	run: () => Promise<void>,
+): Promise<void> {
+	const config = getAppConfig();
+	const original = config.subagents;
+	config.subagents = limits;
+	try {
+		await run();
+	} finally {
+		config.subagents = original;
+	}
+}
+
+/** A model that calls a different tool each turn until it gets no tools. */
+function createRestlessClient(onFinal: (messages: Message[]) => void) {
+	const client = createMockClient([]);
+	let turn = 0;
+	(client as any).chat = async (messages: Message[], tools: object) => {
+		turn++;
+		if (Object.keys(tools).length === 0) {
+			onFinal(messages);
+			return {choices: [{message: {content: 'what I found'}}]};
+		}
+		return {
+			choices: [
+				{
+					message: {
+						content: `step ${turn}`,
+						tool_calls: [
+							{
+								id: `tc${turn}`,
+								function: {
+									name: 'read_file',
+									arguments: JSON.stringify({path: `${turn}.ts`}),
+								},
+							},
+						],
+					},
+				},
+			],
+		};
+	};
+	return {client, turns: () => turn};
+}
+
+test.serial('the last allowed turn has no tools and asks for the findings', async t => {
+	const toolManager = createMockToolManager({
+		read_file: {handler: async () => 'content', readOnly: true},
+	});
+	let lastMessage = '';
+	const {client, turns} = createRestlessClient(messages => {
+		lastMessage = String(messages.at(-1)?.content);
+	});
+
+	await withSubagentLimits({maxTurns: 4, maxMinutes: 0}, async () => {
+		const result = await new SubagentExecutor(toolManager, client).execute({
+			subagent_type: 'explore',
+			description: 'Never stop on your own',
+		});
+
+		t.true(result.success);
+		t.is(result.output, 'what I found');
+		t.is(turns(), 4);
+		t.regex(lastMessage, /do not call any more tools/i);
+	});
+});
+
+test.serial('a tool call on the last turn stops with the work done so far', async t => {
+	const toolManager = createMockToolManager({
+		read_file: {handler: async () => 'content', readOnly: true},
+	});
+	const call = (path: string, content: string) => ({
+		content,
+		tool_calls: [
+			{
+				id: path,
+				function: {name: 'read_file', arguments: JSON.stringify({path})},
+			},
+		],
+	});
+	const client = createMockClient([
+		call('a.ts', 'a.ts holds the parser'),
+		call('b.ts', ''),
+	]);
+
+	await withSubagentLimits({maxTurns: 2, maxMinutes: 0}, async () => {
+		const result = await new SubagentExecutor(toolManager, client).execute({
+			subagent_type: 'explore',
+			description: 'Ignore the request to stop',
+		});
+
+		t.false(result.success);
+		t.regex(result.error ?? '', /pdm\.subagents\.maxTurns = 2/);
+		t.is(result.output, 'a.ts holds the parser');
+	});
+});
+
+test.serial('a subagent out of time stops and returns the text it streamed', async t => {
+	const client = createMockClient([]);
+	(client as any).chat = (
+		_messages: unknown,
+		_tools: unknown,
+		callbacks: {onToken?: (token: string) => void},
+		signal: AbortSignal,
+	) => {
+		callbacks.onToken?.('half an answer');
+		return new Promise((_, reject) => {
+			signal.addEventListener('abort', () => reject(new Error('cancelled')));
+		});
+	};
+
+	await withSubagentLimits({maxTurns: 0, maxMinutes: 0.001}, async () => {
+		const result = await new SubagentExecutor(
+			createMockToolManager(),
+			client,
+		).execute({subagent_type: 'explore', description: 'Think forever'});
+
+		t.false(result.success);
+		t.regex(result.error ?? '', /pdm\.subagents\.maxMinutes = 0\.001/);
+		t.regex(result.error ?? '', /yourself/);
+		t.is(result.output, 'half an answer');
+	});
+});
+
+test.serial('waiting for the user to approve a tool does not use up the time', async t => {
+	const toolManager = createMockToolManager({
+		read_file: {
+			handler: async () => 'content',
+			readOnly: true,
+			needsApproval: true,
+		},
+	});
+	const client = createMockClient([
+		repeatedCallResponse(),
+		{content: 'finished'},
+	]);
+	setGlobalToolApprovalHandler(async () => {
+		await new Promise(resolve => setTimeout(resolve, 900));
+		return true;
+	});
+
+	try {
+		// 0.01 minutes is 600 ms: less than the wait, more than the work.
+		await withSubagentLimits({maxTurns: 0, maxMinutes: 0.01}, async () => {
+			const result = await new SubagentExecutor(toolManager, client).execute({
+				subagent_type: 'explore',
+				description: 'Ask first',
+			});
+
+			t.true(result.success, result.error);
+			t.is(result.output, 'finished');
+		});
+	} finally {
+		setGlobalToolApprovalHandler(async () => true);
+	}
+});
+
 test.serial('respects abort signal', async t => {
 	const toolManager = createMockToolManager({
 		read_file: {handler: async () => 'content', readOnly: true},

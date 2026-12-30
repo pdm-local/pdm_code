@@ -6,7 +6,7 @@
  */
 
 import {createLLMClient} from '@/client-factory';
-import {getAppConfig, getRetryLimits} from '@/config/index';
+import {getAppConfig, getRetryLimits, getSubagentLimits} from '@/config/index';
 import {computeToolCallSignature} from '@/hooks/chat-handler/utils/tool-signature';
 import {
 	appendSubagentTool,
@@ -37,6 +37,7 @@ import {signalToolApproval} from '@/utils/tool-approval-queue';
 import {parseToolArguments} from '@/utils/tool-args-parser';
 import {toolErrorToContent} from '@/utils/tool-validation';
 import {truncateToolResult} from '@/utils/truncate-tool-result';
+import {SubagentClock} from './subagent-clock.js';
 import {getSubagentLoader} from './subagent-loader.js';
 import type {
 	SubagentConfigWithSource,
@@ -51,8 +52,14 @@ const MAX_SUBAGENT_DEPTH = 2;
 /** Maximum number of concurrent subagents */
 export const MAX_CONCURRENT_AGENTS = 5;
 
+const FINAL_TURN_INSTRUCTION =
+	'You have reached the maximum number of turns for this task. Do not call ' +
+	'any more tools. Report your findings now, using only the information you ' +
+	'already have, and say what you could not check.';
+
 /**
- * Thrown when the conversation loop stops itself (repeated-call cap). Carries
+ * Thrown when the conversation loop stops itself (repeated calls, or a turn or
+ * time limit). Carries
  * the assistant text produced before the stop so the parent still receives the
  * work the subagent did complete instead of an empty result.
  */
@@ -434,10 +441,13 @@ export class SubagentExecutor {
 		messages: Message[],
 		tools: Record<string, AISDKCoreTool>,
 		config: SubagentConfigWithSource,
-		signal?: AbortSignal,
+		parentSignal?: AbortSignal,
 		agentId?: string,
 		executionContext?: Omit<ToolExecutionContext, 'abortSignal'>,
 	): Promise<string> {
+		const {maxTurns, maxMinutes} = getSubagentLimits();
+		const clock = new SubagentClock(maxMinutes * 60_000, parentSignal);
+		const {signal} = clock;
 		let iterations = 0;
 		let totalToolCalls = 0;
 		let totalTokens = 0;
@@ -452,10 +462,8 @@ export class SubagentExecutor {
 		// The signature covers every emitted call, so a subagent stuck on an
 		// unknown tool trips the cap too.
 		//
-		// Deliberately out of scope for #897: a hard turn ceiling (the plain and
-		// ACP `maxTurns` equivalent) and alternating-pattern detection, so a
-		// subagent cycling A, B, A, B... is still only bounded by the parent's
-		// abort signal. Revisit as its own change.
+		// A subagent cycling A, B, A, B... is not detected as a repeat: the turn
+		// and time limits (`pdm.subagents`) end it.
 		const {maxRepeatedToolCalls} = getRetryLimits();
 		let lastToolSignature = '';
 		let repeatedToolCallCount = 0;
@@ -497,170 +505,195 @@ export class SubagentExecutor {
 		// onToken callback (which fires frequently and must be fast).
 		const progressRef = agentId ? getSubagentProgress(agentId) : null;
 
-		while (true) {
-			// Check for cancellation before each turn
-			if (signal?.aborted) {
-				emitProgress('error');
-				throw new Error('Aborted');
-			}
-
-			iterations++;
-
-			// Yield to event loop so Ink can render current state
-			emitProgress('running');
-			await new Promise(resolve => setTimeout(resolve, 50));
-
-			// execute() always puts the system message first.
-			const [systemMessage, ...history] = messages;
-			const {response} = await chatWithCompaction({
-				client,
-				systemMessage,
-				messages: history,
-				tools,
-				callbacks: {
-					onToken: token => {
-						totalTokens++;
-						if (agentId) {
-							streamingText += token;
-							updateSubagentSessionStreaming(
-								agentId,
-								streamingText,
-								streamingReasoning,
-							);
-						}
-						// Update the live token count directly on the mutable
-						// progress object so the UI polls the latest value.
-						if (agentId) {
-							const progress = progressRef;
-							if (progress) {
-								progress.tokenCount = totalTokens;
-							}
-						} else {
-							subagentProgress.tokenCount = totalTokens;
-						}
-					},
-					onReasoningToken: token => {
-						totalTokens++;
-						if (agentId) {
-							streamingReasoning += token;
-							updateSubagentSessionStreaming(
-								agentId,
-								streamingText,
-								streamingReasoning,
-							);
-						}
-						// Update the live token count directly on the mutable
-						if (agentId) {
-							const progress = progressRef;
-							if (progress) {
-								progress.tokenCount = totalTokens;
-							}
-						} else {
-							subagentProgress.tokenCount = totalTokens;
-						}
-					},
-				},
-				signal,
-				onCompacted: compacted => {
-					messages.splice(0, messages.length, systemMessage, ...compacted);
-				},
-			});
-
-			const responseContent = response.choices[0]?.message.content || '';
-			if (responseContent.trim()) {
-				assistantTranscript.push(responseContent);
-			}
-
-			const toolCalls = response.choices[0]?.message.tool_calls;
-			if (!toolCalls || toolCalls.length === 0) {
-				emitProgress('complete');
-				return responseContent;
-			}
-
-			const currentToolSignature = computeToolCallSignature(toolCalls);
-			const currentRepeatedCount =
-				currentToolSignature && currentToolSignature === lastToolSignature
-					? repeatedToolCallCount + 1
-					: 1;
-			if (currentRepeatedCount >= maxRepeatedToolCalls) {
-				emitProgress('error');
-				throw new SubagentLoopStopError(
-					`Subagent repeated the same tool call ${currentRepeatedCount} times in a row without making progress, stopping to avoid a loop (pdm.retries.maxRepeatedToolCalls = ${maxRepeatedToolCalls}).`,
-					assistantTranscript.join('\n\n'),
-				);
-			}
-			lastToolSignature = currentToolSignature;
-			repeatedToolCallCount = currentRepeatedCount;
-
-			// Count tokens from tool call arguments
-			for (const tc of toolCalls) {
-				const argStr =
-					typeof tc.function.arguments === 'string'
-						? tc.function.arguments
-						: JSON.stringify(tc.function.arguments);
-				totalTokens += estimateTokens(argStr);
-			}
-
-			messages.push({
-				role: 'assistant',
-				content: responseContent,
-				tool_calls: toolCalls,
-				reasoning: response.choices[0]?.message.reasoning,
-			});
-			if (agentId) {
-				streamingText = '';
-				streamingReasoning = '';
-				updateSubagentSessionStreaming(
-					agentId,
-					streamingText,
-					streamingReasoning,
-				);
-				updateSubagentSessionMessages(agentId, messages);
-			}
-
-			// Execute each tool call, yield between each so Ink can render
-			for (const toolCall of toolCalls) {
-				// Check for cancellation before each tool call
-				if (signal?.aborted) {
+		const runLoop = async (): Promise<string> => {
+			while (true) {
+				// Check for cancellation before each turn
+				if (signal.aborted) {
 					emitProgress('error');
 					throw new Error('Aborted');
 				}
 
-				const toolName = toolCall.function.name;
-				totalToolCalls++;
-				appendSubagentTool(agentId, toolName);
-				emitProgress('tool_call', toolName);
+				iterations++;
+
+				// Yield to event loop so Ink can render current state
+				emitProgress('running');
 				await new Promise(resolve => setTimeout(resolve, 50));
 
-				const toolResult = await this.executeToolCall(
-					toolName,
-					toolCall.function.arguments,
-					toolCall.id,
-					config,
-					signal,
-					{...executionContext, client},
-				);
+				const isLastTurn = iterations === maxTurns;
 
-				// Count tokens from tool results
-				totalTokens += estimateTokens(toolResult);
+				// execute() always puts the system message first.
+				const [systemMessage, ...history] = messages;
+				const {response} = await chatWithCompaction({
+					client,
+					systemMessage,
+					messages: history,
+					tools: isLastTurn ? {} : tools,
+					notice: isLastTurn
+						? [{role: 'user', content: FINAL_TURN_INSTRUCTION}]
+						: [],
+					callbacks: {
+						onToken: token => {
+							totalTokens++;
+							streamingText += token;
+							if (agentId) {
+								updateSubagentSessionStreaming(
+									agentId,
+									streamingText,
+									streamingReasoning,
+								);
+							}
+							// Update the live token count directly on the mutable
+							// progress object so the UI polls the latest value.
+							if (agentId) {
+								const progress = progressRef;
+								if (progress) {
+									progress.tokenCount = totalTokens;
+								}
+							} else {
+								subagentProgress.tokenCount = totalTokens;
+							}
+						},
+						onReasoningToken: token => {
+							totalTokens++;
+							if (agentId) {
+								streamingReasoning += token;
+								updateSubagentSessionStreaming(
+									agentId,
+									streamingText,
+									streamingReasoning,
+								);
+							}
+							// Update the live token count directly on the mutable
+							if (agentId) {
+								const progress = progressRef;
+								if (progress) {
+									progress.tokenCount = totalTokens;
+								}
+							} else {
+								subagentProgress.tokenCount = totalTokens;
+							}
+						},
+					},
+					signal,
+					onCompacted: compacted => {
+						messages.splice(0, messages.length, systemMessage, ...compacted);
+					},
+				});
+
+				const responseContent = response.choices[0]?.message.content || '';
+				if (responseContent.trim()) {
+					assistantTranscript.push(responseContent);
+				}
+
+				const toolCalls = response.choices[0]?.message.tool_calls;
+				if (!toolCalls || toolCalls.length === 0) {
+					emitProgress('complete');
+					return responseContent;
+				}
+
+				if (isLastTurn) {
+					emitProgress('error');
+					throw new SubagentLoopStopError(
+						`Subagent still called tools on its last turn (pdm.subagents.maxTurns = ${maxTurns}).`,
+						assistantTranscript.join('\n\n'),
+					);
+				}
+
+				const currentToolSignature = computeToolCallSignature(toolCalls);
+				const currentRepeatedCount =
+					currentToolSignature && currentToolSignature === lastToolSignature
+						? repeatedToolCallCount + 1
+						: 1;
+				if (currentRepeatedCount >= maxRepeatedToolCalls) {
+					emitProgress('error');
+					throw new SubagentLoopStopError(
+						`Subagent repeated the same tool call ${currentRepeatedCount} times in a row without making progress, stopping to avoid a loop (pdm.retries.maxRepeatedToolCalls = ${maxRepeatedToolCalls}).`,
+						assistantTranscript.join('\n\n'),
+					);
+				}
+				lastToolSignature = currentToolSignature;
+				repeatedToolCallCount = currentRepeatedCount;
+
+				// Count tokens from tool call arguments
+				for (const tc of toolCalls) {
+					const argStr =
+						typeof tc.function.arguments === 'string'
+							? tc.function.arguments
+							: JSON.stringify(tc.function.arguments);
+					totalTokens += estimateTokens(argStr);
+				}
 
 				messages.push({
-					role: 'tool',
-					content: toolResult,
-					tool_call_id: toolCall.id,
-					name: toolName,
+					role: 'assistant',
+					content: responseContent,
+					tool_calls: toolCalls,
+					reasoning: response.choices[0]?.message.reasoning,
 				});
+				streamingText = '';
+				streamingReasoning = '';
 				if (agentId) {
+					updateSubagentSessionStreaming(
+						agentId,
+						streamingText,
+						streamingReasoning,
+					);
 					updateSubagentSessionMessages(agentId, messages);
 				}
 
-				emitProgress('running', toolName);
-				await new Promise(resolve => setTimeout(resolve, 50));
-			}
-		}
+				// Execute each tool call, yield between each so Ink can render
+				for (const toolCall of toolCalls) {
+					// Check for cancellation before each tool call
+					if (signal.aborted) {
+						emitProgress('error');
+						throw new Error('Aborted');
+					}
 
-		// Unreachable, loop exits via return when model stops calling tools
-		return '';
+					const toolName = toolCall.function.name;
+					totalToolCalls++;
+					appendSubagentTool(agentId, toolName);
+					emitProgress('tool_call', toolName);
+					await new Promise(resolve => setTimeout(resolve, 50));
+
+					const toolResult = await this.executeToolCall(
+						toolName,
+						toolCall.function.arguments,
+						toolCall.id,
+						config,
+						clock,
+						{...executionContext, client},
+					);
+
+					// Count tokens from tool results
+					totalTokens += estimateTokens(toolResult);
+
+					messages.push({
+						role: 'tool',
+						content: toolResult,
+						tool_call_id: toolCall.id,
+						name: toolName,
+					});
+					if (agentId) {
+						updateSubagentSessionMessages(agentId, messages);
+					}
+
+					emitProgress('running', toolName);
+					await new Promise(resolve => setTimeout(resolve, 50));
+				}
+			}
+		};
+
+		try {
+			return await runLoop();
+		} catch (error) {
+			if (!clock.isOver) throw error;
+			emitProgress('error');
+			throw new SubagentLoopStopError(
+				`Subagent stopped after ${maxMinutes} minutes (pdm.subagents.maxMinutes = ${maxMinutes}). Go on with the task yourself instead of delegating it again.`,
+				[...assistantTranscript, streamingText].join('\n\n').trim(),
+			);
+		} finally {
+			clock.pause();
+		}
 	}
 
 	/**
@@ -685,10 +718,11 @@ export class SubagentExecutor {
 		rawArguments: unknown,
 		toolCallId: string,
 		config: SubagentConfigWithSource,
-		signal?: AbortSignal,
+		clock: SubagentClock,
 		executionContext?: Omit<ToolExecutionContext, 'abortSignal'>,
 	): Promise<string> {
-		if (signal?.aborted) {
+		const {signal} = clock;
+		if (signal.aborted) {
 			return 'Error: Execution was cancelled';
 		}
 
@@ -726,10 +760,11 @@ export class SubagentExecutor {
 				},
 			};
 
+			clock.pause();
 			const approved = await signalToolApproval({
 				toolCall,
 				subagentName: config.name,
-			});
+			}).finally(() => clock.resume());
 
 			if (!approved) {
 				return 'Tool execution was denied by the user.';

@@ -164,7 +164,23 @@ A subagent that re-issues the identical tool call(s) on consecutive turns is sto
 
 Whatever the subagent produced before it got stuck is still handed to the main agent under a `Partial output produced before stopping:` heading, so useful work isn't discarded along with the failure.
 
-The other two retry limits don't apply to subagents: their loop ends on its own when a turn comes back with no tool calls (so `maxEmptyTurns` is moot), and they don't use text-parsed tool calls (so `maxMalformedRetries` is too). There is also no turn ceiling: apart from the repeated-call cap, a subagent runs until it stops calling tools or the main agent's run is cancelled.
+The other two retry limits don't apply to subagents: their loop ends on its own when a turn comes back with no tool calls (so `maxEmptyTurns` is moot), and they don't use text-parsed tool calls (so `maxMalformedRetries` is too). 
+A subagent also has a turn limit and a time limit:
+
+```json
+{
+  "pdm": {
+    "subagents": {"maxTurns": 50, "maxMinutes": 15}
+  }
+}
+```
+
+- `maxTurns` (default 50): on the last turn the subagent gets no tools and is asked for its findings, so the work is not lost.
+- `maxMinutes` (default 15): the request or command that is running is stopped, and the main agent gets the text written so far with a note to go on by itself. Time spent waiting for your approval of a tool does not count.
+
+`0` switches a limit off. Raise `maxMinutes` for a slow model that has much to read.
+
+In a headless run (`pdm run`), the log names each tool a subagent uses, and says once a minute that it is still working when it uses none.
 
 ## Development Modes and Tune Profiles
 
