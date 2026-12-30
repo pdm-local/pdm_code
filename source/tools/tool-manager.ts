@@ -88,6 +88,9 @@ export class ToolManager {
 		}
 	>();
 
+	private readonly withheld = new Set<string>();
+	private readonly availabilityListeners = new Set<() => void>();
+
 	constructor() {
 		this.registry = ToolRegistry.fromToolExports(getAllToolExports());
 
@@ -96,6 +99,26 @@ export class ToolManager {
 			this.registry.unregister('web_search');
 		}
 	}
+
+	/**
+	 * Remove a tool that cannot work in this session, such as diagnostics
+	 * without a language server. Every call to it would cost a model turn.
+	 */
+	withhold(name: string): void {
+		if (this.withheld.has(name)) return;
+		this.withheld.add(name);
+		this.registry.unregister(name);
+		for (const listener of this.availabilityListeners) listener();
+	}
+
+	/** Call `listener` when a tool is withheld. Returns the unsubscribe function. */
+	readonly subscribeToAvailability = (listener: () => void): (() => void) => {
+		this.availabilityListeners.add(listener);
+		return () => this.availabilityListeners.delete(listener);
+	};
+
+	/** Changes whenever a tool is withheld. */
+	readonly getAvailabilityVersion = (): number => this.withheld.size;
 
 	/**
 	 * Initialize MCP servers and register their tools
@@ -233,6 +256,9 @@ export class ToolManager {
 		) {
 			names = [...names, 'write_plan'];
 		}
+
+		// Slim profiles list their tools by name, withheld ones included.
+		names = names.filter(n => !this.withheld.has(n));
 
 		// Apply mode-based exclusions
 		if (developmentMode) {

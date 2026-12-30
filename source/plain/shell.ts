@@ -147,6 +147,11 @@ export async function runPlainShell(
 
 	const {client, toolManager, provider, model} = init;
 
+	// The run deletes its artifacts at the end, so nobody can read a
+	// walkthrough, and it starts no language server.
+	toolManager.withhold('write_walkthrough');
+	toolManager.withhold('lsp_get_diagnostics');
+
 	// Traditional status writes go to stderr via plain/writer, leaving stdout clean
 	writeBoot(provider, model, developmentMode);
 

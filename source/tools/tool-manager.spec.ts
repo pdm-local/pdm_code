@@ -20,6 +20,41 @@ test('constructor - initializes with static tools', t => {
 	t.true(toolCount > 0, 'Should have static tools registered');
 });
 
+test('withhold - a tool that cannot work is neither offered nor run', t => {
+	const manager = new ToolManager();
+	let changes = 0;
+	const unsubscribe = manager.subscribeToAvailability(() => changes++);
+	const before = manager.getAvailabilityVersion();
+	t.true(manager.getAvailableToolNames().includes('lsp_get_diagnostics'));
+
+	manager.withhold('lsp_get_diagnostics');
+	manager.withhold('lsp_get_diagnostics');
+
+	t.false(manager.getAvailableToolNames().includes('lsp_get_diagnostics'));
+	t.false('lsp_get_diagnostics' in manager.getAllTools());
+	t.is(manager.getToolHandler('lsp_get_diagnostics'), undefined);
+	t.is(changes, 1);
+	t.not(manager.getAvailabilityVersion(), before);
+
+	unsubscribe();
+	manager.withhold('write_walkthrough');
+	t.is(changes, 1);
+});
+
+test('withhold - also applies to a slim tool profile', t => {
+	const manager = new ToolManager();
+	const names = () =>
+		manager.getAvailableToolNames({
+			enabled: true,
+			toolProfile: 'minimal',
+		} as never);
+	t.true(names().includes('read_file'));
+
+	manager.withhold('read_file');
+
+	t.false(names().includes('read_file'));
+});
+
 test('constructor - initializes without MCP client', t => {
 	const manager = new ToolManager();
 

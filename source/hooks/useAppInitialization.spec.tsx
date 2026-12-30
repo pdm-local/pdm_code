@@ -14,6 +14,7 @@ const {resetPreferencesCache} = await import('@/config/preferences');
 resetPreferencesCache();
 
 import {CustomCommandLoader} from '@/custom-commands/loader';
+import {getLSPManager} from '@/lsp/index';
 import type {AIProviderConfig} from '@/types/config';
 import type {
 	LLMClient,
@@ -44,6 +45,7 @@ interface ProbeOverrides {
 	nonInteractiveMode?: boolean;
 	customCommandCache?: Map<string, CustomCommand>;
 	isTrusted?: boolean;
+	conversationStartedRef?: {current: boolean};
 }
 
 let captured: ReturnType<typeof useAppInitialization> | null = null;
@@ -75,6 +77,7 @@ function setup(overrides: ProbeOverrides = {}) {
 		cliModel: overrides.cliModel,
 		nonInteractiveMode: overrides.nonInteractiveMode,
 		isTrusted: overrides.isTrusted ?? true,
+		conversationStartedRef: overrides.conversationStartedRef,
 	};
 
 	function Probe() {
@@ -119,6 +122,29 @@ test('an untrusted directory runs no initialization', async t => {
 	t.deepEqual(props.setToolManager.calls, []);
 	t.deepEqual(props.setPreferencesLoaded.calls, []);
 });
+
+for (const [title, servers, started, expected] of [
+	['is left out without a language server', [], false, ['lsp_get_diagnostics']],
+	['stays with a language server', ['typescript'], false, []],
+	['stays once the conversation has started', [], true, []],
+] as const) {
+	test.serial(`lsp_get_diagnostics ${title}`, async t => {
+		const manager = await getLSPManager();
+		manager.initialize = async () => [];
+		manager.getConnectedServers = () => [...servers];
+		const {handlers} = setup({
+			isTrusted: false,
+			conversationStartedRef: {current: started},
+		});
+		const withheld: string[] = [];
+
+		await handlers.initializeLSPServers({
+			withhold: (name: string) => withheld.push(name),
+		} as never);
+
+		t.deepEqual(withheld, [...expected]);
+	});
+}
 
 test('loadCustomCommands populates cache from loader and updates count', t => {
 	const cache = new Map<string, CustomCommand>();

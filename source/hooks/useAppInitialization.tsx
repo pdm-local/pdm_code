@@ -23,6 +23,7 @@ import {TIMEOUT_OUTPUT_FLUSH_MS} from '@/constants';
 import {CustomCommandExecutor} from '@/custom-commands/executor';
 import {CustomCommandLoader} from '@/custom-commands/loader';
 import {resolveStartupProvider} from '@/hooks/startup-provider';
+import {isVSCodeModeEnabled} from '@/hooks/useVSCodeServer';
 import {getLSPManager, type LSPInitResult} from '@/lsp/index';
 import {
 	setCommandLoaderGetter,
@@ -88,6 +89,8 @@ interface UseAppInitializationProps {
 	 * still on screen.
 	 */
 	isTrusted: boolean;
+	/** Whether the model already received the tool list in this session. */
+	conversationStartedRef?: React.RefObject<boolean>;
 }
 
 export function useAppInitialization({
@@ -114,6 +117,7 @@ export function useAppInitialization({
 	nonInteractiveMode = false,
 	isTrusted,
 	developmentModeRef,
+	conversationStartedRef,
 }: UseAppInitializationProps) {
 	// Initialize LLM client and model
 	const initializeClient = async (
@@ -261,7 +265,7 @@ export function useAppInitialization({
 	};
 
 	// Initialize LSP servers with auto-discovery
-	const initializeLSPServers = async () => {
+	const initializeLSPServers = async (toolManager?: ToolManager) => {
 		const lspConfig = getAppConfig();
 		const lspManager = await getLSPManager({
 			rootUri: `file://${process.cwd()}`,
@@ -345,6 +349,16 @@ export function useAppInitialization({
 				}
 			});
 			setLspServersStatus([...lspStatus]);
+
+			// Changing the tool list during a conversation would make a local
+			// server read the whole chat again, so then the tool stays.
+			if (
+				lspManager.getConnectedServers().length === 0 &&
+				!isVSCodeModeEnabled() &&
+				!conversationStartedRef?.current
+			) {
+				toolManager?.withhold('lsp_get_diagnostics');
+			}
 		} catch (error) {
 			// Mark all pending servers as failed
 			lspStatus.forEach((status, index) => {
@@ -634,7 +648,7 @@ export function useAppInitialization({
 			// when ready.
 			void initializeMCPServers(newToolManager);
 
-			void initializeLSPServers();
+			void initializeLSPServers(newToolManager);
 		};
 
 		void initializeApp();

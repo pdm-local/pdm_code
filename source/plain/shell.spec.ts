@@ -16,6 +16,7 @@ const FAKE_TOOL_MANAGER = {
 	hasTool: () => false,
 	getToolEntry: () => undefined,
 	getToolValidator: () => undefined,
+	withhold: () => undefined,
 } as unknown as ToolManager;
 
 interface CapturedShutdown {
@@ -106,6 +107,45 @@ function baseDeps(
 		...overrides,
 	};
 }
+
+test.serial("plain shell offers no tools that cannot work in it", async (t) => {
+	const withheld: string[] = [];
+	let withheldBeforePrompt: string[] = [];
+	const stdout = capturingStdout();
+	try {
+		await runPlainShell({
+			prompt: "do the thing",
+			developmentMode: "yolo",
+			trustDirectory: true,
+			outputFormat: "json",
+			deps: baseDeps({
+				initializePlain: makeFakeInitializePlain({
+					toolManager: {
+						...FAKE_TOOL_MANAGER,
+						withhold: (name: string) => withheld.push(name),
+						getAvailableToolNames: () => {
+							withheldBeforePrompt = [...withheld];
+							return [];
+						},
+					} as unknown as ToolManager,
+				}),
+				runPlainConversation: makeFakeRunPlainConversation({
+					kind: "success",
+					finalText: "done",
+					reasoning: null,
+					toolCalls: [],
+				}),
+			}),
+		});
+	} finally {
+		stdout.restore();
+	}
+
+	t.deepEqual(withheldBeforePrompt.sort(), [
+		"lsp_get_diagnostics",
+		"write_walkthrough",
+	]);
+});
 
 test.serial("plain shell creates a session for artifact tools", async (t) => {
 	const shutdown: CapturedShutdown = {code: null};

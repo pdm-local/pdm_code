@@ -2,6 +2,7 @@
 
 # 1.30.0
 
+- The model is no longer offered tools that cannot work. Headless runs leave out `write_walkthrough`, whose file is deleted when the run ends, and `lsp_get_diagnostics`, because they start no language server. On screen, `lsp_get_diagnostics` is left out when no language server is found and VS Code is not connected. In 46 headless test runs, 64 calls went to these two tools.
 - A subagent now has a limit of 50 turns and 15 minutes (`pdm.subagents.maxTurns` and `maxMinutes`, `0` for none). Before, one that kept thinking or kept calling tools held up the main agent for as long as it ran. What it found is handed over, and time spent waiting for your approval does not count. Headless runs show which tools a subagent uses and that it is still working.
 - `/effort` sets how much the current model thinks (`off` to `max`), saved per model. Before, PDM Code sent no level to your own server, so each model used its default. If a model does not have the level, the nearest lower one it accepts is used. `reasoningEfforts` on a provider does the same from the settings file, and `pdm-sandbox` takes `--effort`.
 - On your own server, the model gets its own thinking of the current task back after each tool call, so it can go on from its plan. `sendReasoning` on a provider changes that.

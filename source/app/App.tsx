@@ -391,6 +391,8 @@ export default function App({
 	});
 
 	// Setup initialization
+	const conversationStartedRef = React.useRef(false);
+	conversationStartedRef.current = appState.messages.length > 0;
 	const appInitialization = useAppInitialization({
 		setClient: appState.setClient,
 		setCurrentModel: appState.setCurrentModel,
@@ -415,6 +417,7 @@ export default function App({
 		nonInteractiveMode,
 		developmentModeRef: appState.developmentModeRef,
 		isTrusted: isEffectivelyTrusted,
+		conversationStartedRef,
 	});
 
 	// Setup mode handlers

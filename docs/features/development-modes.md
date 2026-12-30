@@ -77,7 +77,7 @@ Plan mode removes mutation tools and leaves only read-only and interaction tools
 |----------|---------------|
 | **Exploration** | `read_file`, `find_files`, `search_file_contents`, `list_directory` |
 | **Git (read-only)** | `git_status`, `git_diff`, `git_log` |
-| **Diagnostics** | `lsp_get_diagnostics` |
+| **Diagnostics** | `lsp_get_diagnostics` (with a language server or VS Code) |
 | **Web** | `web_search`, `fetch_url` |
 | **Interaction** | `ask_user`, `agent` |
 | **Plan artifact** | `write_plan` |
@@ -100,7 +100,7 @@ Plan mode is designed as the first step of a two-phase workflow:
 
 The saved plan is reachable at any time from the **Plan** shortcut above the prompt (Cmd/Ctrl+click to open it). Approving sends the plan text along with the request, so a model that has lost the plan from its context window still has it. Your conversation history is preserved across the mode switch either way.
 
-After implementing an approved plan, the AI is asked to record a **Walkthrough** with `write_walkthrough`, the files it changed, the tests it actually ran, and how to verify the result. It appears as a third shortcut above the prompt.
+After implementing an approved plan, the AI is asked to record a **Walkthrough** with `write_walkthrough`, the files it changed, the tests it actually ran, and how to verify the result. It appears as a third shortcut above the prompt. Headless runs (`pdm run`) leave this tool out, because they delete their artifacts when they end.
 
 ### Session Artifacts
 

@@ -66,6 +66,9 @@ export function getBaseSystemPrompt(
 	);
 }
 
+const noSubscription = () => () => {};
+const noVersion = () => 0;
+
 /**
  * Main chat handler hook that manages LLM conversations and tool execution.
  * Orchestrates streaming responses, tool calls, and conversation state.
@@ -137,12 +140,17 @@ export function useChatHandler({
 		getPreferencesVersion,
 	);
 
+	const toolAvailabilityVersion = React.useSyncExternalStore(
+		toolManager?.subscribeToAvailability ?? noSubscription,
+		toolManager?.getAvailabilityVersion ?? noVersion,
+	);
+
 	// Cache the base system prompt, only rebuild when mode, tune, tools, toolsDisabled
 	// or a prompt-affecting preference change
 	// This preserves KV cache by keeping the system message stable across turns
 	// When native tools are disabled, XML tool definitions are included in the prompt
 	// so token counting reflects the full system message the model actually sees.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: subagentsReady and preferencesVersion aren't read in the callback, but flipping either must invalidate the memo, subagentsReady so buildSystemPrompt re-reads the module-level subagent cache populated by setAvailableSubagents, preferencesVersion so it re-reads getProfessionalTone().
+	// biome-ignore lint/correctness/useExhaustiveDependencies: subagentsReady, preferencesVersion and toolAvailabilityVersion aren't read in the callback, but changing one must invalidate the memo, subagentsReady so buildSystemPrompt re-reads the module-level subagent cache populated by setAvailableSubagents, preferencesVersion so it re-reads getProfessionalTone(), toolAvailabilityVersion so it re-reads the tool names.
 	const cachedBasePrompt = React.useMemo(() => {
 		if (!toolManager) return null;
 		const availableNames = toolManager.getAvailableToolNames(
@@ -184,6 +192,7 @@ export function useChatHandler({
 		subagentsReady,
 		currentModel,
 		preferencesVersion,
+		toolAvailabilityVersion,
 	]);
 
 	// Track when the current conversation started for elapsed time display
