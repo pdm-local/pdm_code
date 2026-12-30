@@ -32,6 +32,14 @@ Only a short list of environment variables is passed on, so keys in your shell a
 - `--read FOLDER` allows reading one more folder, for example a compiler in your home folder.
 - `--online` opens the network and keeps the file lock. Use it to install packages: `scripts/pdm-sandbox . --online -- pnpm install`.
 
+## What stays on disk
+
+Each project has its own private home in `~/.local/share/pdm-sandbox`, with the settings, sessions and package caches of its runs. Temporary files, including Node's compile cache, are deleted when the last run in the project ends. The rest stays until you delete it:
+
+```bash
+scripts/pdm-sandbox --list    # size, last use and name of each home, largest first
+```
+
 ## What it does not cover
 
 - **The project itself.** The agent can read a `.env` file in it and change or delete any file. Commit first, and read the changes before you run them outside the sandbox.

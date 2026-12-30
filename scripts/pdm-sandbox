@@ -3,6 +3,7 @@
 
     scripts/pdm-sandbox ~/my-project
     scripts/pdm-sandbox ~/my-project -- pnpm test
+    scripts/pdm-sandbox --list
 
 The kernel enforces the lock on the command and everything it starts:
   files    read and write in the project and a private home; read only for the
@@ -15,6 +16,7 @@ docs/features/sandbox.md says what this does not cover.
 """
 import argparse
 import ctypes
+import fcntl
 import hashlib
 import json
 import os
@@ -23,6 +25,7 @@ import shutil
 import signal
 import struct
 import sys
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -155,6 +158,41 @@ def git_traps(project: Path) -> str:
     return digest.hexdigest()
 
 
+def open_run_lock(state: Path, name: str) -> int:
+    """Mark this run as active. The file is outside the home, where the agent cannot change it."""
+    lock = os.open(state / f"{name}.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_SH)
+    os.utime(lock)
+    return lock
+
+
+def clear_temporary(temporary: Path, lock: int) -> None:
+    """Delete the temporary folder, unless another run in this project still uses it."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+    # The agent could have put a link here: remove the link, never what it points to.
+    if temporary.is_symlink():
+        temporary.unlink()
+    else:
+        shutil.rmtree(temporary, ignore_errors=True)
+
+
+def list_homes(state: Path) -> None:
+    """Print size, last use and name of each stored home, largest first."""
+    homes = []
+    for home in state.iterdir() if state.is_dir() else []:
+        if home.is_symlink() or not home.is_dir():
+            continue
+        size = sum(os.lstat(os.path.join(folder, file)).st_size for folder, _, files in os.walk(home) for file in files)
+        lock = state / f"{home.name}.lock"
+        homes.append((size, (lock if lock.exists() else home).stat().st_mtime, home.name))
+    print(f"{state}")
+    for size, used, name in sorted(homes, reverse=True):
+        print(f"{size / 1e6:9.1f} MB  {time.strftime('%Y-%m-%d', time.localtime(used))}  {name}")
+
+
 def write_config(folder: Path, server: str, models: list[str], context: int, effort: str) -> None:
     """Write the only provider file the agent sees: the project's own file is not read."""
     provider = {"name": "local", "baseUrl": server, "models": models, "contextWindow": context}
@@ -166,7 +204,8 @@ def write_config(folder: Path, server: str, models: list[str], context: int, eff
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run PDM Code locked to one project folder.")
-    parser.add_argument("project", type=Path)
+    parser.add_argument("project", type=Path, nargs="?")
+    parser.add_argument("--list", action="store_true", help="show the stored private homes with size and last use")
     parser.add_argument("--server", default=DEFAULT_SERVER, help=f"model server by number, not name (default {DEFAULT_SERVER})")
     parser.add_argument("--models", default="", help="model names, separated by commas; the first is the default")
     parser.add_argument("--context", type=int, default=32768, help="tokens one chat may use (default 32768)")
@@ -179,6 +218,12 @@ def main() -> int:
     split = given.index("--") if "--" in given else len(given)
     options, command = parser.parse_args(given[:split]), given[split + 1:]
 
+    state = STATE.expanduser().resolve()
+    if options.list:
+        list_homes(state)
+        return 0
+    if not options.project:
+        parser.error("name the project folder")
     if platform.system() != "Linux" or platform.machine() not in SYSCALLS:
         stop("needs Linux on x86_64 or arm64")
     abi = libc.syscall(CREATE_RULESET, None, ctypes.c_size_t(0), 1)
@@ -187,7 +232,6 @@ def main() -> int:
     project = options.project.expanduser().resolve()
     if not project.is_dir():
         stop(f"no such folder: {project}")
-    state = STATE.expanduser().resolve()
     for private in (Path.home().resolve(), state):
         if private.is_relative_to(project):
             stop(f"{project} contains {private}: choose one project folder")
@@ -196,8 +240,10 @@ def main() -> int:
     name = f"{project.name}-{hashlib.sha256(str(project).encode()).hexdigest()[:8]}"
     home = state / name
     temporary = home / "tmp"
-    temporary.mkdir(parents=True, exist_ok=True)
+    state.mkdir(parents=True, exist_ok=True)
     state.chmod(0o700)
+    lock = open_run_lock(state, name)
+    temporary.mkdir(parents=True, exist_ok=True)
     path = ["/usr/local/bin", "/usr/bin", "/bin"]
     readable = [Path(folder) for folder in SYSTEM_FOLDERS] + [CHECKOUT]
     readable += [folder.expanduser().resolve() for folder in options.read]
@@ -235,6 +281,7 @@ def main() -> int:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: os.kill(child, signal.SIGTERM))
     code = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    clear_temporary(temporary, lock)
     if git_traps(project) != before:
         print("pdm-sandbox: WARNING: .git/config or .git/hooks changed during this run.\n"
               "Git runs programs named there outside the lock: read them before you use git here.", file=sys.stderr)

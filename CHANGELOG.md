@@ -2,6 +2,7 @@
 
 # 1.30.0
 
+- `scripts/pdm-sandbox` deletes a project's temporary files when its last run ends (about 6 MB per project before), and `--list` shows the stored homes with their size and last use.
 - The log of a headless run says what each tool call does (the command or path), whether it worked, how long it took and, when it failed, why. A summary follows at the end: time, turns, tool calls, failed calls and tokens. Text written to files is left out, and passwords, tokens and keys in commands are masked where recognised. `--json` output is the same as before.
 - The model is no longer offered tools that cannot work. Headless runs leave out `write_walkthrough`, whose file is deleted when the run ends, and `lsp_get_diagnostics`, because they start no language server. On screen, `lsp_get_diagnostics` is left out when no language server is found and VS Code is not connected. In 46 headless test runs, 64 calls went to these two tools.
 - A subagent now has a limit of 50 turns and 15 minutes (`pdm.subagents.maxTurns` and `maxMinutes`, `0` for none). Before, one that kept thinking or kept calling tools held up the main agent for as long as it ran. What it found is handed over, and time spent waiting for your approval does not count. Headless runs show which tools a subagent uses and that it is still working.

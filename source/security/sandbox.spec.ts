@@ -1,9 +1,10 @@
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
@@ -48,6 +49,70 @@ lockedTest('the project can be written, other folders cannot be opened', t => {
 	t.not(locked(['cat', join(outside, 'private.txt')]).status, 0);
 	t.not(locked(['sh', '-c', `echo x > ${outside}/new.txt`]).status, 0);
 	t.false(existsSync(join(outside, 'new.txt')));
+});
+
+function lockedIn(folder: string): {tmp: string; run: string[]} {
+	const path = join(base, folder);
+	mkdirSync(path);
+	const run = [path, '--', 'sh', '-c'];
+	const options = {
+		encoding: 'utf8' as const,
+		env: {...process.env, PDM_SANDBOX_DIR: join(base, 'state')},
+	};
+	const tmp = spawnSync(LAUNCHER, [...run, 'printf %s "$TMPDIR"'], options);
+	return {tmp: tmp.stdout, run};
+}
+
+const sandboxEnv = {...process.env, PDM_SANDBOX_DIR: join(base, 'state')};
+
+lockedTest('temporary files go when the run ends, the home stays', t => {
+	const {tmp, run} = lockedIn('clean-up');
+	const script = 'mkdir "$TMPDIR/a" && echo x > "$TMPDIR/a/b" && echo y > ~/kept';
+	t.is(spawnSync(LAUNCHER, [...run, script], {env: sandboxEnv}).status, 0);
+	t.false(existsSync(tmp));
+	t.true(existsSync(join(tmp, '..', 'kept')));
+});
+
+lockedTest('a second run keeps the temporary files of the first', async t => {
+	const {tmp, run} = lockedIn('two-runs');
+	const first = spawn(
+		LAUNCHER,
+		[...run, 'echo x > "$TMPDIR/first"; echo ready; read line; cat "$TMPDIR/first"'],
+		{env: sandboxEnv},
+	);
+	let output = '';
+	first.stdout.on('data', chunk => {
+		output += chunk;
+	});
+	await new Promise(resolve => first.stdout.once('data', resolve));
+
+	t.is(spawnSync(LAUNCHER, [...run, 'true'], {env: sandboxEnv}).status, 0);
+	first.stdin.end('go\n');
+	t.is(await new Promise(resolve => first.on('close', resolve)), 0);
+
+	t.is(output, 'ready\nx\n');
+	t.false(existsSync(tmp));
+});
+
+lockedTest('a temporary folder swapped for a link is not followed', t => {
+	const {tmp, run} = lockedIn('swapped');
+	const script = `rm -r "$TMPDIR" && ln -s ${outside} "$TMPDIR"`;
+	t.is(spawnSync(LAUNCHER, [...run, script], {env: sandboxEnv}).status, 0);
+	t.true(existsSync(join(outside, 'private.txt')));
+	t.false(existsSync(tmp));
+});
+
+lockedTest('--list names the stored folders with their size', t => {
+	const {tmp, run} = lockedIn('listed');
+	const script = 'head -c 3000000 /dev/zero > ~/big';
+	spawnSync(LAUNCHER, [...run, script], {env: sandboxEnv});
+	const list = spawnSync(LAUNCHER, ['--list'], {
+		encoding: 'utf8',
+		env: sandboxEnv,
+	});
+	t.is(list.status, 0, list.stderr);
+	t.regex(list.stdout, /3\.0 MB {2}\d{4}-\d\d-\d\d {2}listed-[0-9a-f]{8}/);
+	t.true(readdirSync(join(tmp, '..')).includes('big'));
 });
 
 lockedTest('a link inside the project does not lead out of it', t => {
