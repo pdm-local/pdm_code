@@ -157,6 +157,13 @@ pdm run --provider openrouter --model anthropic/claude-sonnet-4-20250514 "refact
 - Renders through a dedicated shell, no welcome banner, no boot summary, no boxed user echo, no "ctrl+r to expand" hints. Assistant text prints as plain markdown; a single spinner status line shows progress below the transcript.
 - Tools render chronologically as they run (e.g. `⚒ Read 1 file`) and appear in stdout before the assistant's next response
 - If a tool requires approval that auto-accept won't grant (e.g. bash in `--mode auto-accept`, or any approval-gated tool in `--mode normal`), pdm prints `Tool approval required for: ...` and exits with status code `1`
+- With `--plain` (the default in CI and when the output is not a terminal), `stderr` gets one line per tool call with its command or path, one with the result and time, and a summary at the end. Text written to files is never shown, and passwords, tokens and keys in commands are replaced by `[REDACTED]` where PDM Code recognises them:
+
+  ```
+  [plain] tool: execute_bash python3 -m unittest
+  [plain]   failed, exit 1, 0.4 s: FAILED (failures=1)
+  [plain] 296 s, 14 turns, 20 tool calls (1 failed), 48210 tokens
+  ```
 - Exits automatically when the task is complete
 - Uses specified provider/model if `--provider` and `--model` flags are provided
 - Respects `--context-max` flag or `PDM_CONTEXT_LIMIT` env var for context limit override

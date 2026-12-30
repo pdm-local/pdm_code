@@ -15,6 +15,7 @@ import {
 } from '@/constants';
 import {runPlainConversation} from '@/plain/conversation';
 import {initializePlain} from '@/plain/initialize';
+import {describeRun} from '@/plain/tool-log';
 import {
 	color,
 	writeBoot,
@@ -224,6 +225,8 @@ export async function runPlainShell(
 		writeLine();
 	}
 
+	const startedAt = Date.now();
+	const stats = {turns: 0, failedCalls: 0};
 	let outcome;
 	try {
 		conversationPromise = deps.runPlainConversation({
@@ -239,6 +242,7 @@ export async function runPlainShell(
 			outputFormat,
 			sessionId,
 			workingDirectory: process.cwd(),
+			stats,
 		});
 		outcome = await conversationPromise;
 	} finally {
@@ -297,6 +301,15 @@ export async function runPlainShell(
 		return;
 	}
 
+	writeLine();
+	writeStatus(
+		describeRun({
+			ms: Date.now() - startedAt,
+			...stats,
+			toolCalls: outcome.toolCalls?.length ?? 0,
+			tokens: outcome.usage?.totalTokens,
+		}),
+	);
 	switch (outcome.kind) {
 		case 'success':
 			await shutdown(0, deps);
@@ -401,7 +414,6 @@ function emitJsonReport(report: unknown): void {
 
 async function shutdown(code: number, deps: RunPlainShellDeps): Promise<void> {
 	if (code === 0) {
-		writeLine();
 		writeStatus(color('green', 'done'));
 	}
 	await deps.getShutdownManager().gracefulShutdown(code);

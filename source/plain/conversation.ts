@@ -16,6 +16,7 @@ import {
 import {computeToolCallSignature} from '@/hooks/chat-handler/utils/tool-signature';
 import {processToolUse} from '@/message-handler';
 import {withSubagentStatus} from '@/plain/subagent-status';
+import {describeCall, describeResult} from '@/plain/tool-log';
 import {color, write, writeError, writeLine, writeStatus} from '@/plain/writer';
 import {parseToolCalls} from '@/tool-calling/index';
 import {resolveToolApproval} from '@/tools/approval-policy';
@@ -58,6 +59,13 @@ export interface RunPlainConversationOptions {
 	 * would cost a model turn and then be deleted unread.
 	 */
 	enforceWalkthrough?: boolean;
+	/** Counted up during the run, for the summary at the end. */
+	stats?: PlainRunStats;
+}
+
+export interface PlainRunStats {
+	turns: number;
+	failedCalls: number;
 }
 
 export interface PlainConversationUsage {
@@ -131,6 +139,7 @@ export async function runPlainConversation(
 		sessionId,
 		workingDirectory = process.cwd(),
 		enforceWalkthrough = false,
+		stats = {turns: 0, failedCalls: 0},
 	} = options;
 
 	const isJson = outputFormat === 'json';
@@ -216,6 +225,7 @@ export async function runPlainConversation(
 				usage: getUsage(),
 			};
 		}
+		stats.turns++;
 
 		// On the final turn, force a tool-free wrap-up so we end with a usable
 		// answer rather than the post-loop error.
@@ -553,8 +563,9 @@ export async function runPlainConversation(
 		const toolResults: ToolResult[] = [];
 		for (const toolCall of toolsToExecute) {
 			if (!isJson) {
-				writeStatus(`tool: ${toolCall.function.name}`);
+				writeStatus(`tool: ${describeCall(toolCall)}`);
 			}
+			const startedAt = Date.now();
 
 			const runTool = () =>
 				processToolUse(toolCall, {
@@ -568,6 +579,9 @@ export async function runPlainConversation(
 					? await withSubagentStatus(writeStatus, runTool)
 					: await runTool();
 			toolResults.push(toolResult);
+			const ended = describeResult(toolResult, Date.now() - startedAt);
+			if (ended.failed) stats.failedCalls++;
+			if (!isJson) writeStatus(`  ${ended.line}`);
 			if (!toolResult.isError) {
 				observeSuccessfulLifecycleTool(walkthroughLifecycle, toolCall);
 			}
