@@ -929,7 +929,7 @@ export const processAssistantResponse = async (
 					...displayOptions,
 					setLiveComponent,
 					signal: controller.signal,
-					executionContext: {sessionId, workingDirectory},
+					executionContext: {sessionId, workingDirectory, client},
 				},
 			);
 			turnResults.push(...directResults);
@@ -989,6 +989,7 @@ export const processAssistantResponse = async (
 					abortSignal: controller.signal,
 					sessionId,
 					workingDirectory,
+					client,
 				});
 
 			for (let i = 0; i < confirmTools.length; i++) {

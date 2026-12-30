@@ -559,6 +559,7 @@ export async function runPlainConversation(
 				abortSignal,
 				sessionId,
 				workingDirectory,
+				client,
 			});
 			toolResults.push(toolResult);
 			if (!toolResult.isError) {

@@ -18,6 +18,10 @@ import type {
 	VisionSupport,
 } from './models-types.js';
 import {getOllamaVisionCapability} from './ollama-capabilities.js';
+import {
+	getServerVisionCapability,
+	listServerVisionModels,
+} from './server-modalities.js';
 
 const MODELS_DEV_API_URL = 'https://models.dev/api.json';
 
@@ -619,6 +623,27 @@ function providerBaseUrl(
 	return undefined;
 }
 
+function providerApiKey(
+	providerConfig: AIProviderConfig | ProviderConfig | undefined,
+): string | undefined {
+	if (!providerConfig) return undefined;
+	if ('apiKey' in providerConfig) return providerConfig.apiKey;
+	const config = (providerConfig as AIProviderConfig).config as
+		| {apiKey?: string}
+		| undefined;
+	return config?.apiKey;
+}
+
+/** Models on this provider's server that say they accept images. */
+export async function listVisionModels(
+	providerConfig: AIProviderConfig | ProviderConfig | undefined,
+): Promise<string[]> {
+	return listServerVisionModels(
+		providerBaseUrl(providerConfig),
+		providerApiKey(providerConfig),
+	);
+}
+
 const visionSupportMemo = new Map<string, VisionSupport>();
 
 /**
@@ -633,8 +658,10 @@ const visionSupportMemo = new Map<string, VisionSupport>();
  *      provider config points at one. This is the only source that can be
  *      right about a derived or renamed tag (`ornith-1.5:9b-pdm`), which no
  *      name-based table will ever match.
- *   2. models.dev modality data.
- *   3. The local Ollama name-pattern table, as an offline fallback.
+ *   2. The model list of a server on the user's own network, which says what
+ *      each model takes as input (llama.cpp).
+ *   3. models.dev modality data.
+ *   4. The local Ollama name-pattern table, as an offline fallback.
  */
 export async function getModelVisionSupport(
 	modelId: string,
@@ -651,8 +678,15 @@ export async function getModelVisionSupport(
 	let result: VisionSupport = 'unknown';
 	try {
 		const fromOllama = await getOllamaVisionCapability(baseUrl, modelId);
-		if (fromOllama !== null) {
-			result = fromOllama;
+		const fromServer =
+			fromOllama ??
+			(await getServerVisionCapability(
+				baseUrl,
+				modelId,
+				providerApiKey(options.providerConfig),
+			));
+		if (fromServer !== null) {
+			result = fromServer;
 		} else {
 			let modelInfo = await findModelById(modelId);
 			if (!modelInfo) {
@@ -671,6 +705,7 @@ export async function getModelVisionSupport(
 		}
 	}
 
-	visionSupportMemo.set(memoKey, result);
+	// "Unknown" may only mean the server was not up yet, so ask again next time.
+	if (result !== 'unknown') visionSupportMemo.set(memoKey, result);
 	return result;
 }

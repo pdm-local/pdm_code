@@ -1,7 +1,14 @@
 import {readFile, stat} from 'node:fs/promises';
 import {extname, resolve} from 'node:path';
-import {BINARY_FILE_EXTENSIONS, MAX_FILE_TAG_SIZE_BYTES} from '@/constants.js';
+import {
+	BINARY_FILE_EXTENSIONS,
+	DOCUMENT_MENTION_CHARS,
+	MAX_FILE_TAG_SIZE_BYTES,
+} from '@/constants.js';
+import {mediaTypeForPath} from '@/utils/clipboard-image';
 import {formatError} from '@/utils/error-formatter';
+import {getCachedFileContent} from '@/utils/file-cache';
+import {sparsePageNote} from '@/utils/pdf';
 
 interface FileContentResult {
 	success: boolean;
@@ -47,9 +54,11 @@ export async function loadFileContent(
 			};
 		}
 
-		// Binary extension check
 		const ext = extname(absPath).toLowerCase();
-		if (BINARY_FILE_EXTENSIONS.has(ext)) {
+		const isDocument = ext === '.pdf' || ext === '.docx';
+
+		// Binary extension check
+		if (!isDocument && BINARY_FILE_EXTENSIONS.has(ext)) {
 			const fileType = ext.slice(1).toUpperCase();
 			const metadataContent = [
 				`[Binary file: ${filePath}]`,
@@ -57,7 +66,9 @@ export async function loadFileContent(
 				`Size: ${fileStats.size} bytes (${formatBytes(fileStats.size)})`,
 				`Last Modified: ${fileStats.mtime.toISOString()}`,
 				'',
-				'(Binary files cannot be included as text content)',
+				mediaTypeForPath(absPath)
+					? '(An image: use analyze_image with this path to see it)'
+					: '(Binary files cannot be included as text content)',
 			].join('\n');
 
 			return {
@@ -75,7 +86,7 @@ export async function loadFileContent(
 		}
 
 		// Size check
-		if (fileStats.size > MAX_FILE_TAG_SIZE_BYTES && !lineRange) {
+		if (!isDocument && fileStats.size > MAX_FILE_TAG_SIZE_BYTES && !lineRange) {
 			const estimatedLines = Math.round(fileStats.size / 40);
 			const metadataContent = [
 				`[Large file: ${filePath}]`,
@@ -103,8 +114,11 @@ export async function loadFileContent(
 		// Read file content
 		let content: string;
 		try {
-			content = await readFile(absPath, 'utf-8');
-		} catch {
+			content = isDocument
+				? await loadDocumentText(absPath, filePath)
+				: await readFile(absPath, 'utf-8');
+		} catch (error) {
+			if (isDocument) throw error;
 			// File might be binary or unreadable
 			return {
 				success: false,
@@ -181,6 +195,23 @@ export async function loadFileContent(
 			},
 		};
 	}
+}
+
+/**
+ * Text of a PDF or DOCX for an @mention. A long one is cut: a message from
+ * the user is never compacted, so a whole book would block the conversation.
+ */
+async function loadDocumentText(
+	absPath: string,
+	filePath: string,
+): Promise<string> {
+	const {content, pages} = await getCachedFileContent(absPath);
+	const note = pages ? sparsePageNote(pages) : '';
+	const text =
+		content.length > DOCUMENT_MENTION_CHARS
+			? `${content.slice(0, DOCUMENT_MENTION_CHARS)}\n\n[Cut here: ${content.length} characters in all. Use search_document or read_file on "${filePath}" for the rest.]`
+			: content;
+	return note ? `${text}\n\n${note}` : text;
 }
 
 /**

@@ -540,6 +540,7 @@ export async function runAcpConversation(
 				abortSignal: abortController.signal,
 				sessionId: session.sessionId,
 				workingDirectory: session.cwd,
+				client,
 			});
 			await finishTimelineCapture(session, timelineCapture);
 			isPolling = false;

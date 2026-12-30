@@ -7,6 +7,7 @@ import React from 'react';
 import {themes} from '../config/themes';
 import {EMPTY_CONTENT_MARKER, FILE_READ_PREVIEW_LINES} from '../constants';
 import {ThemeContext} from '../hooks/useTheme';
+import {makePdf} from '../test-utils/make-pdf';
 import {readFileTool} from './read-file';
 
 // ============================================================================
@@ -1081,6 +1082,62 @@ test.serial('read_file metadata_only shows converted binary encoding for DOCX', 
 
 		t.regex(result, /Encoding: Binary \(Converted to Markdown\)/);
 	} finally {
+		rmSync(testDir, {recursive: true, force: true});
+	}
+});
+
+test.serial('read_file marks PDF pages, reads a selection and names scans', async t => {
+	const testDir = mkdtempSync(join(tmpdir(), 'pdm-'));
+	try {
+		const path = join(testDir, 'three.pdf');
+		writeFileSync(
+			path,
+			makePdf(['First page with enough text.', null, 'Third page, also with some text.']),
+		);
+		const read = async (args: object) =>
+			(await readFileTool.tool.execute!({path, ...args} as never, {
+				toolCallId: 'test',
+				messages: [],
+			})) as string;
+
+		const all = await read({});
+		t.regex(all, /\[Page 1 of 3\]\nFirst page/);
+		t.regex(all, /Almost no text on page 2/);
+		t.is(await read({pages: '3'}), '[Page 3 of 3]\nThird page, also with some text.');
+		t.regex(await read({metadata_only: true}), /Pages: 3/);
+	} finally {
+		rmSync(testDir, {recursive: true, force: true});
+	}
+});
+
+test.serial('read_file stops a long PDF between pages and says how to go on', async t => {
+	const testDir = mkdtempSync(join(tmpdir(), 'pdm-'));
+	try {
+		const path = join(testDir, 'long.pdf');
+		writeFileSync(path, makePdf(Array(4).fill('word '.repeat(1400))));
+		const result = (await readFileTool.tool.execute!({path} as never, {
+			toolCallId: 'test',
+			messages: [],
+		})) as string;
+		t.regex(result, /\[Page 2 of 4\]/);
+		t.notRegex(result, /\[Page 3 of 4\]/);
+		t.regex(result, /Continue with pages: "3-4"/);
+	} finally {
+		rmSync(testDir, {recursive: true, force: true});
+	}
+});
+
+test.serial('read_file sends an image to analyze_image', async t => {
+	const previous = process.cwd();
+	const testDir = mkdtempSync(join(tmpdir(), 'pdm-'));
+	try {
+		process.chdir(testDir);
+		writeFileSync(join(testDir, 'shot.png'), 'x');
+		const result = await readFileTool.validator!({path: 'shot.png'});
+		t.false(result.valid);
+		if (!result.valid) t.regex(result.error, /analyze_image/);
+	} finally {
+		process.chdir(previous);
 		rmSync(testDir, {recursive: true, force: true});
 	}
 });

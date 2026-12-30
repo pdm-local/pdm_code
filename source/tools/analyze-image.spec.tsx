@@ -1,4 +1,6 @@
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'ava';
@@ -16,6 +18,8 @@ import {
 	__setClientFactoryForTesting,
 	resetVisionDelegateClients,
 } from '../vision/vision-delegate';
+import {makePdf} from '../test-utils/make-pdf';
+import type {LLMClient, Message} from '../types/core';
 import {analyzeImageTool} from './analyze-image';
 
 console.log(`\nanalyze-image.spec.tsx, ${React.version}`);
@@ -204,4 +208,105 @@ test.serial('formatter renders the path and optional question', t => {
 	t.regex(output!, /analyze_image/);
 	t.regex(output!, /shot\.png/);
 	t.regex(output!, /what error is shown\?/);
+});
+
+/** A conversation client on a local server that says what its models accept. */
+async function withCurrentModel(
+	inputs: string[],
+	run: (client: LLMClient, sent: Message[][]) => Promise<void>,
+) {
+	const server = createServer((_request, response) => {
+		response.writeHead(200, {'content-type': 'application/json'});
+		response.end(
+			JSON.stringify({
+				data: [
+					{id: 'current', architecture: {input_modalities: inputs}},
+					{id: 'other', architecture: {input_modalities: ['text', 'image']}},
+				],
+			}),
+		);
+	});
+	await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+	const sent: Message[][] = [];
+	const client = {
+		getCurrentModel: () => 'current',
+		setModel: () => {},
+		getProviderConfig: () => ({
+			name: 'here',
+			type: 'openai-compatible',
+			models: ['current'],
+			config: {
+				baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+			},
+		}),
+		chat: async (messages: Message[]) => {
+			sent.push(messages);
+			return {choices: [{message: {role: 'assistant', content: 'seen'}}]};
+		},
+		clearContext: async () => {},
+	} as unknown as LLMClient;
+	__setClientFactoryForTesting(async () => ({client, actualProvider: 'here'}));
+
+	const {resetPreferencesCache} = await import('@/config/preferences');
+	const previousDir = process.env.PDM_CONFIG_DIR;
+	const configDir = mkdtempSync(join(tmpdir(), 'pdm-analyze-image-cfg-'));
+	process.env.PDM_CONFIG_DIR = configDir;
+	resetPreferencesCache();
+	try {
+		await run(client, sent);
+	} finally {
+		if (previousDir === undefined) delete process.env.PDM_CONFIG_DIR;
+		else process.env.PDM_CONFIG_DIR = previousDir;
+		resetPreferencesCache();
+		rmSync(configDir, {recursive: true, force: true});
+		server.close();
+	}
+}
+
+const callOptions = (client: LLMClient) =>
+	({toolCallId: 'test', messages: [], client}) as never;
+
+test.serial('the current model is used when its server says it can see', async t => {
+	await withCurrentModel(['text', 'image'], async (client, sent) => {
+		await withTempImage(async path => {
+			const result = await analyzeImageTool.tool.execute!(
+				{path},
+				callOptions(client),
+			);
+			t.regex(result as string, /analyzed by here\/current/);
+			t.is(sent.length, 1);
+		});
+	});
+});
+
+test.serial('a blind current model gets the names of models that can see', async t => {
+	await withCurrentModel(['text'], async (client, sent) => {
+		await withTempImage(async path => {
+			const result = await analyzeImageTool.tool.execute!(
+				{path},
+				callOptions(client),
+			);
+			t.regex(result as string, /accept images: other\./);
+			t.is(sent.length, 0);
+		});
+	});
+});
+
+test.serial('pages of a PDF are sent as images', async t => {
+	await withCurrentModel(['text', 'image'], async (client, sent) => {
+		await withTempImage(async () => {
+			writeFileSync(
+				join(getSafeSessionCwd(), 'scan.pdf'),
+				makePdf([null, null, null]),
+			);
+			const args = {path: 'scan.pdf', pages: '2-3'};
+			t.true((await analyzeImageTool.validator!(args)).valid);
+			const result = await analyzeImageTool.tool.execute!(
+				args,
+				callOptions(client),
+			);
+			t.regex(result as string, /Page 2-3 of 3/);
+			t.is(sent[0].flatMap(message => message.images ?? []).length, 2);
+		});
+	});
 });

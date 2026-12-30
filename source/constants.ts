@@ -305,6 +305,19 @@ export const BINARY_FILE_EXTENSIONS = new Set([
 	'.pyc',
 ]);
 
+// === DOCUMENTS (PDF, DOCX) ===
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+// A page with fewer letters than this is taken for a scan or a drawing.
+export const PDF_SPARSE_PAGE_CHARS = 20;
+// Pages rendered for one analyze_image call, and how wide. 1,200 pixels keep
+// the small print of an A4 page readable.
+export const MAX_PDF_PAGE_IMAGES = 5;
+export const PDF_PAGE_IMAGE_WIDTH = 1200;
+// Text of a document returned at once, by read_file and by an @mention. The
+// first stays under MAX_TOOL_RESULT_CHARS, so pages are never cut in half.
+export const DOCUMENT_READ_CHARS = 16_000;
+export const DOCUMENT_MENTION_CHARS = 100_000;
+
 // === FILE EXPLORER ===
 export const FILE_EXPLORER_VISIBLE_ITEMS = 15;
 export const FILE_EXPLORER_TOKEN_WARNING_THRESHOLD = 10000;

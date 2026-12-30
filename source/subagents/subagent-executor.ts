@@ -637,7 +637,7 @@ export class SubagentExecutor {
 					toolCall.id,
 					config,
 					signal,
-					executionContext,
+					{...executionContext, client},
 				);
 
 				// Count tokens from tool results

@@ -2,6 +2,9 @@
 
 # 1.30.0
 
+- Images work without setup on your own model server: PDM Code reads from its model list which models accept images (llama.cpp states this). `analyze_image` uses the current model when it can see, and otherwise names the models that can. Small models get the tool too.
+- Fixed requests failing after a switch to a model without vision when the conversation held an image: the image is left out for that model, with a note.
+- PDFs: text now comes with page marks, `read_file` takes `pages` (such as `3-7`), and pages without text (scans, drawings) are named instead of looking empty. `analyze_image` shows up to five PDF pages at a time. `@file.pdf` and `@file.docx` bring in the text. PDFs over 50 MB are refused. See `docs/features/documents.md`.
 - Auto-compact now checks the size right before each request instead of after the model's reply, so tool results and attached files are included. It uses the token count the server reported, applies your threshold when a turn starts, and waits 20 points longer in the middle of a task.
 - Fixed missing token counts with OpenAI-compatible servers such as llama.cpp: they send counts for a streamed reply only when asked, and PDM Code did not ask.
 - When the server answers that the context is too large, PDM Code compacts and sends the request again, once, instead of ending the turn.

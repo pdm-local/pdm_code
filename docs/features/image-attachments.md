@@ -37,7 +37,26 @@ Pending attachments are listed just above the input box:
 
 PNG, JPEG, GIF, and WebP are accepted (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`). Each image must be **10 MB or smaller**; larger files are skipped.
 
-Whether the image is actually understood depends on the model, attach images only when your provider/model supports vision. If a model can't accept images, it will report or error on its own.
+## Which Model Looks at the Image
+
+PDM Code finds out whether the current model accepts images, in this order:
+
+1. Ollama's own answer for the model.
+2. The model list of a server on your own network. llama.cpp states per model whether its vision file is loaded.
+3. The models.dev list, then the model's name.
+
+| Current model | What happens to an attached image |
+|---------------|----------------------------------|
+| Accepts images, or unknown | It gets the image |
+| Does not accept images | The model chosen with `/vision-model` describes the image, and the current model gets the text |
+
+If you switch to a model that does not accept images in the middle of a conversation, the earlier images are left out of its requests with a short note. They stay in the history for a model that can see them.
+
+## Images the Model Opens Itself
+
+The model can open an image file in the project with the `analyze_image` tool, for example after "look at `mockup.png`". The current model looks at it when it accepts images, so nothing needs to be set up and a server that holds one model in memory does not have to swap. Otherwise the `/vision-model` choice is used. When there is none, the message names the models on your server that accept images.
+
+Only the description enters the conversation, not the image. The same tool shows pages of a PDF, see [Documents](documents.md).
 
 ## Clipboard Requirements by Platform
 
@@ -54,4 +73,5 @@ On a minimal Linux container without `wl-paste` or `xclip`, common in dev contai
 
 ## See Also
 
+- [Documents](documents.md), reading PDF and Word files.
 - [Keyboard Shortcuts](keyboard-shortcuts.md), full shortcut reference, including the image bindings.

@@ -362,6 +362,7 @@ export function useChatHandler({
 						images,
 						currentProvider,
 						currentModel,
+						providerConfig: client.getProviderConfig(),
 					});
 					imageDescription = `[Image described by ${described.provider}/${described.model}]\n${described.description}`;
 					// Surfaced after the user's bubble below: without it, the

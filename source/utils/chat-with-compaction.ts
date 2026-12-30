@@ -3,6 +3,7 @@ import {
 	isContextOverflowError,
 } from '@/ai-sdk-client/error-handling/error-parser';
 import {getAppConfig} from '@/config/index';
+import {getModelVisionSupport} from '@/models/index';
 import type {
 	AISDKCoreTool,
 	LLMChatResponse,
@@ -80,7 +81,7 @@ export async function chatWithCompaction(
 	const send = async (): Promise<LLMChatResponse> => {
 		const view = capMessagesForModel(messages, maxMessages);
 		const response = await client.chat(
-			[systemMessage, ...view, ...notice],
+			[systemMessage, ...(await hideUnseenImages(view, client)), ...notice],
 			tools,
 			params.callbacks,
 			signal,
@@ -98,4 +99,29 @@ export async function chatWithCompaction(
 		if (!(await compact(error))) throw error;
 		return {response: await send(), messages};
 	}
+}
+
+/**
+ * Replace images with a note when the model is known not to accept them, for
+ * example after switching models. Servers refuse the whole request otherwise.
+ * The history keeps the images for a model that can see.
+ */
+async function hideUnseenImages(
+	messages: Message[],
+	client: LLMClient,
+): Promise<Message[]> {
+	if (!messages.some(message => message.images?.length)) return messages;
+	const support = await getModelVisionSupport(client.getCurrentModel(), {
+		providerConfig: client.getProviderConfig(),
+	});
+	if (support !== 'no') return messages;
+	return messages.map(message =>
+		message.images?.length
+			? {
+					...message,
+					images: undefined,
+					content: `${message.content}\n[${message.images.length} attached image(s) not shown: this model does not accept images]`,
+				}
+			: message,
+	);
 }

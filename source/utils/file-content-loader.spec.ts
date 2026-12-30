@@ -148,7 +148,7 @@ test('returns metadata for binary file extensions', async t => {
 	t.truthy(result.content);
 	t.true(result.content!.includes('[Binary file:'));
 	t.true(result.content!.includes('Type: GIF'));
-	t.true(result.content!.includes('Binary files cannot be included'));
+	t.true(result.content!.includes('use analyze_image'));
 	t.is(result.metadata.lineCount, 0);
 });
 

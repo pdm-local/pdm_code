@@ -93,6 +93,9 @@ importers:
       llama-tokenizer-js:
         specifier: ^1.2.2
         version: 1.2.2
+      pdf-parse:
+        specifier: 2.4.5
+        version: 2.4.5
       pino:
         specifier: ^10.1.0
         version: 10.3.1

@@ -1,6 +1,12 @@
 import fs from 'node:fs/promises';
 import {extname} from 'node:path';
 import {CACHE_FILE_TTL_MS, MAX_FILE_READ_RETRIES} from '@/constants';
+import {
+	assertPdfSize,
+	isPdfPath,
+	joinPdfPages,
+	readPdfPages,
+} from '@/utils/pdf';
 
 /**
  * File content cache to reduce duplicate file reads during tool confirmation flow.
@@ -17,6 +23,8 @@ export interface CachedFile {
 	lines: string[];
 	mtime: number;
 	cachedAt: number;
+	/** Text of each page, for a PDF. */
+	pages?: string[];
 }
 
 interface CacheEntry {
@@ -128,6 +136,9 @@ async function readAndCacheFile(
 ): Promise<CachedFile> {
 	// Get mtime before reading (or use known mtime from caller)
 	const mtimeBefore = knownMtime ?? (await fs.stat(absPath)).mtimeMs;
+	if (isPdfPath(absPath)) {
+		assertPdfSize((await fs.stat(absPath)).size);
+	}
 
 	// Read as Buffer to support both text and binary formats
 	const buffer = await fs.readFile(absPath);
@@ -145,14 +156,13 @@ async function readAndCacheFile(
 	}
 
 	let content: string;
+	let pages: string[] | undefined;
 	const ext = extname(absPath).toLowerCase();
 
 	if (ext === '.pdf' || ext === '.docx') {
 		try {
-			const {convertToMarkdown} = await import('@nanocollective/get-md');
-			// biome-ignore lint/suspicious/noExplicitAny: buffer types mismatch between get-md and native
-			const result = await convertToMarkdown(buffer as any);
-			content = result.markdown;
+			if (ext === '.pdf') pages = await readPdfPages(buffer);
+			content = pages ? joinPdfPages(pages) : await readDocx(buffer);
 		} catch (error) {
 			const errorMessage =
 				error instanceof Error ? error.message : String(error);
@@ -167,6 +177,7 @@ async function readAndCacheFile(
 		lines: content.split('\n'),
 		mtime: mtimeAfter,
 		cachedAt: now,
+		pages,
 	};
 
 	// Enforce max cache size with LRU eviction
@@ -180,6 +191,12 @@ async function readAndCacheFile(
 	});
 
 	return cachedFile;
+}
+
+async function readDocx(buffer: Buffer): Promise<string> {
+	const {convertToMarkdown} = await import('@nanocollective/get-md');
+	// biome-ignore lint/suspicious/noExplicitAny: buffer types mismatch between get-md and native
+	return (await convertToMarkdown(buffer as any)).markdown;
 }
 
 /**

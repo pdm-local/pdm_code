@@ -5,6 +5,7 @@ import {Box, Text} from 'ink';
 import React from 'react';
 import ToolMessage from '@/components/tool-message';
 import {
+	DOCUMENT_READ_CHARS,
 	EMPTY_CONTENT_MARKER,
 	FILE_READ_PREVIEW_LINES,
 	FILE_READ_PREVIEW_THRESHOLD_LINES,
@@ -14,10 +15,17 @@ import {ThemeContext} from '@/hooks/useTheme';
 import {getProjectRoot, getSafeSessionCwd} from '@/services/session-cwd';
 import type {PdmCodeToolExport} from '@/types/core';
 import {jsonSchema, tool} from '@/types/core';
+import {mediaTypeForPath} from '@/utils/clipboard-image';
 import {formatError} from '@/utils/error-formatter';
 import {getCachedFileContent} from '@/utils/file-cache';
 import {getFileType} from '@/utils/file-type-detector';
 import {isValidFilePath, resolveFilePath} from '@/utils/path-validation';
+import {
+	formatPageSelection,
+	joinPdfPages,
+	parsePageSelection,
+	sparsePageNote,
+} from '@/utils/pdf';
 import {markFileSeen} from '@/utils/read-tracker';
 import {calculateTokens} from '@/utils/token-calculator';
 
@@ -26,6 +34,7 @@ const executeReadFile = async (args: {
 	start_line?: number;
 	end_line?: number;
 	metadata_only?: boolean;
+	pages?: string;
 }): Promise<string> => {
 	const absPath = resolve(getSafeSessionCwd(), args.path);
 
@@ -62,6 +71,7 @@ const executeReadFile = async (args: {
 					const lines = cached.lines;
 					const content = cached.content;
 
+					if (cached.pages) output += `Pages: ${cached.pages.length}\n`;
 					output += `Lines: ${lines.length}\n`;
 					output += `Estimated Tokens: ~${calculateTokens(content)}\n`;
 
@@ -109,6 +119,11 @@ const executeReadFile = async (args: {
 			// An empty file has been seen in full; allow edits/overwrites against it.
 			markFileSeen(absPath);
 			return EMPTY_CONTENT_MARKER;
+		}
+
+		if (cached.pages && !args.start_line && !args.end_line) {
+			markFileSeen(absPath);
+			return formatPdfRead(cached.pages, args.pages);
 		}
 
 		const lines = cached.lines;
@@ -168,14 +183,45 @@ const executeReadFile = async (args: {
 	}
 };
 
+/**
+ * The asked pages of a PDF, or all of them, stopping at a page boundary when
+ * the text gets too long for one tool result.
+ */
+function formatPdfRead(pages: string[], selection?: string): string {
+	const wanted = selection
+		? parsePageSelection(selection, pages.length)
+		: pages.map((_, index) => index + 1);
+	let shown = 0;
+	let length = 0;
+	while (
+		shown < wanted.length &&
+		(shown === 0 ||
+			length + pages[wanted[shown] - 1].length <= DOCUMENT_READ_CHARS)
+	) {
+		length += pages[wanted[shown] - 1].length;
+		shown++;
+	}
+	const rest = wanted.slice(shown);
+	return [
+		joinPdfPages(pages, wanted.slice(0, shown)),
+		sparsePageNote(pages, wanted.slice(0, shown)),
+		rest.length > 0
+			? `[Stopped before page ${rest[0]}. Continue with pages: "${formatPageSelection(rest)}", or use search_document to find passages on a topic.]`
+			: '',
+	]
+		.filter(Boolean)
+		.join('\n\n');
+}
+
 const readFileCoreTool = tool({
 	description:
-		'Read file contents. Use this INSTEAD OF bash cat/head/tail/less commands. PROGRESSIVE DISCLOSURE: Files ≤1500 lines return content directly. Larger files return a 250-line preview with a continuation hint - use start_line/end_line to read additional sections. Use metadata_only=true for file info (size, lines, type) without reading content.',
+		'Read file contents. Use this INSTEAD OF bash cat/head/tail/less commands. PROGRESSIVE DISCLOSURE: Files ≤1500 lines return content directly. Larger files return a 250-line preview with a continuation hint - use start_line/end_line to read additional sections. Use metadata_only=true for file info (size, lines, type) without reading content. Reads the text of PDF and DOCX files too; use pages for part of a PDF.',
 	inputSchema: jsonSchema<{
 		path: string;
 		start_line?: number;
 		end_line?: number;
 		metadata_only?: boolean;
+		pages?: string;
 	}>({
 		type: 'object',
 		properties: {
@@ -193,6 +239,11 @@ const readFileCoreTool = tool({
 				description:
 					'Optional: Line number to stop reading at (inclusive). Use with start_line to read a specific range or continue a large-file preview.',
 			},
+			pages: {
+				type: 'string',
+				description:
+					'Optional, PDF only: pages to read, such as "3-7" or "2,5".',
+			},
 			metadata_only: {
 				type: 'boolean',
 				description:
@@ -207,6 +258,7 @@ const readFileCoreTool = tool({
 			start_line?: number;
 			end_line?: number;
 			metadata_only?: boolean;
+			pages?: string;
 		},
 		_options: {toolCallId: string; messages: unknown[]},
 	) => {
@@ -406,6 +458,13 @@ const readFileValidator = async (args: {
 	try {
 		await access(absPath, constants.F_OK);
 
+		if (mediaTypeForPath(absPath) && !args.metadata_only) {
+			return {
+				valid: false,
+				error: `"${args.path}" is an image. Use analyze_image with this path to see it.`,
+			};
+		}
+
 		// Validate line range parameters
 		if (args.start_line !== undefined && args.start_line < 1) {
 			return {
@@ -439,6 +498,10 @@ const readFileValidator = async (args: {
 		// Skip this check for metadata_only requests
 		if (!args.metadata_only) {
 			const cached = await getCachedFileContent(absPath);
+			// The text of a PDF page may be one long line.
+			if (cached.pages) {
+				return {valid: true};
+			}
 			const startLine = args.start_line ? Math.max(1, args.start_line) : 1;
 			const endLine = args.end_line
 				? Math.min(cached.lines.length, args.end_line)

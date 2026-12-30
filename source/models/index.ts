@@ -3,6 +3,7 @@ export {
 	getModelPricing,
 	getModelVisionSupport,
 	getSessionContextLimit,
+	listVisionModels,
 	resetSessionContextLimit,
 	resolveModelContextLimit,
 	setSessionContextLimit,

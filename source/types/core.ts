@@ -96,6 +96,8 @@ export interface ToolExecutionContext {
 	abortSignal?: AbortSignal;
 	sessionId?: string;
 	workingDirectory?: string;
+	/** The client of the conversation that called the tool. */
+	client?: LLMClient;
 }
 
 export type ToolHandler = (

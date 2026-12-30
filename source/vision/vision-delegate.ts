@@ -8,7 +8,8 @@
 
 import {createLLMClient} from '@/client-factory';
 import {getVisionModel} from '@/config/preferences';
-import {getModelVisionSupport} from '@/models/index';
+import {getModelVisionSupport, listVisionModels} from '@/models/index';
+import type {AIProviderConfig} from '@/types/config';
 import type {ImageAttachment, LLMClient, Message} from '@/types/core';
 import {formatError} from '@/utils/error-formatter';
 import {getShutdownManager} from '@/utils/shutdown';
@@ -23,21 +24,21 @@ export class VisionUnavailableError extends Error {
 const VISION_SYSTEM_PROMPT =
 	"You are the vision component for a coding agent that cannot see images itself. Describe exactly what appears in the image: visible text (transcribe it verbatim), error messages, file paths, UI layout, diagrams, and any other detail relevant to a software task. Be literal and complete rather than interpretive, your description is the agent's only view of the image.";
 
-const DEFAULT_QUESTION =
+export const DEFAULT_QUESTION =
 	'Describe this image in full detail for a coding agent that cannot see it.';
 
 export interface DescribeImagesRequest {
 	images: ImageAttachment[];
 	question?: string;
 	/**
-	 * The chat session's current provider/model, used only as a fallback
-	 * target when no delegate preference is set and it happens to support
-	 * image input itself. Omit when there is no chat session in scope (e.g.
-	 * the standalone analyze_image tool), a configured delegate is then
-	 * required.
+	 * The conversation's current provider and model, used when that model
+	 * accepts images. Omit when there is no conversation in scope: a configured
+	 * delegate is then required.
 	 */
 	currentProvider?: string;
 	currentModel?: string;
+	/** Lets the current model's own server say whether it accepts images. */
+	providerConfig?: AIProviderConfig;
 }
 
 export interface DescribeImagesResult {
@@ -102,26 +103,38 @@ export function resetVisionDelegateClients(): void {
 	clientCache.clear();
 }
 
+/**
+ * Pick the model that looks at the image: the one in use when it can see,
+ * since a server that holds one model in memory would otherwise swap models
+ * for a single image, then the /vision-model choice.
+ */
 async function resolveTarget(
-	currentProvider?: string,
-	currentModel?: string,
+	req: DescribeImagesRequest,
 ): Promise<{provider: string; model: string}> {
-	const preference = getVisionModel();
-	if (preference) {
-		return preference;
-	}
-
+	const {currentProvider, currentModel, providerConfig} = req;
 	if (currentProvider && currentModel) {
-		const support = await getModelVisionSupport(currentModel);
+		const support = await getModelVisionSupport(currentModel, {
+			providerConfig,
+		});
 		if (support === 'yes') {
 			return {provider: currentProvider, model: currentModel};
 		}
 	}
 
+	const preference = getVisionModel();
+	if (preference) {
+		return preference;
+	}
+
+	const seeing = await listVisionModels(providerConfig);
+	const advice =
+		seeing.length > 0
+			? `Models on this server that accept images: ${seeing.join(', ')}. Switch to one with /model, or pick one for images only with /vision-model.`
+			: "Run /vision-model to pick one, or add a vision model to a provider's `models` list in agents.config.json.";
 	throw new VisionUnavailableError(
 		currentModel
-			? `No vision-capable model available. The current model '${currentModel}' does not accept image input, and no vision delegate is configured. Run /vision-model to pick one, or add a vision model to a provider's \`models\` list in agents.config.json.`
-			: "No vision-capable model available. No vision delegate is configured. Run /vision-model to pick one, or add a vision model to a provider's `models` list in agents.config.json.",
+			? `No vision-capable model available. The current model '${currentModel}' does not accept image input, and no vision delegate is configured. ${advice}`
+			: `No vision-capable model available. No vision delegate is configured. ${advice}`,
 	);
 }
 
@@ -129,7 +142,7 @@ export async function describeImages(
 	req: DescribeImagesRequest,
 	options: {signal?: AbortSignal} = {},
 ): Promise<DescribeImagesResult> {
-	const target = await resolveTarget(req.currentProvider, req.currentModel);
+	const target = await resolveTarget(req);
 
 	let client: LLMClient;
 	try {
