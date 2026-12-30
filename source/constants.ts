@@ -148,7 +148,7 @@ export const TOOL_APPROVAL_REQUIRED_PREFIX = 'Tool approval required for: ';
 export const TOOL_APPROVAL_REQUIRED_KIND = 'tool-approval-required';
 
 // === OUTPUT TRUNCATION ===
-export const TRUNCATION_OUTPUT_LIMIT = 2000;
+export const TRUNCATION_OUTPUT_LIMIT = 8000;
 // Keep one unusually large tool response from dominating the model context.
 // The cap is intentionally higher than the Bash preview limit so normal file
 // reads and search results remain useful while unbounded tools stay bounded.

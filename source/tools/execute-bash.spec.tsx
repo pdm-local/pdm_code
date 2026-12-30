@@ -241,23 +241,23 @@ test('execute_bash handles syntax errors', async t => {
 // Tests for execute_bash Tool Handler - Output Truncation
 // ============================================================================
 
-test('execute_bash truncates long output to 2000 characters', async t => {
-	// Generate output longer than 2000 characters
+test('execute_bash truncates long output to 8000 characters', async t => {
+	// Generate output longer than 8000 characters
 	// Use POSIX-compatible syntax (seq instead of bash brace expansion)
 	// node, not `seq | while read`: that is bash syntax and the tool runs cmd.exe
 	// on Windows. The truncation being tested is the tool's, not the shell's.
 	const longCommand =
-		'node -e "for (let i = 0; i < 100; i++) console.log(\'This is a long line of text that repeats many times\')"';
+		'node -e "for (let i = 0; i < 400; i++) console.log(\'This is a long line of text that repeats many times\')"';
 	const result = await executeBashTool.tool.execute!(
 		{command: longCommand},
 		{toolCallId: 'test', messages: []},
 	);
 
 	t.truthy(result);
-	// Should be truncated to around 2000 characters
+	// Should be truncated to around 8000 characters
 	t.true(
-		result.length <= 2100,
-		`Output length ${result.length} should be <= 2100`,
+		result.length <= 8100,
+		`Output length ${result.length} should be <= 8100`,
 	);
 	// Should include truncation message
 	t.true(result.includes('[Output truncated'));

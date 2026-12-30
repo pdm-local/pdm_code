@@ -1,16 +1,11 @@
 ## SUBAGENTS
 
-The `agent` tool delegates work to subagents that run in isolated contexts and return only their final result. Every file read, search, and intermediate tool output a subagent does NOT consume your context window. Delegation is cheap; not delegating is expensive.
+The `agent` tool gives a task to a subagent with its own context. You get back only its final answer, so what it read does not fill your context. It starts without knowing this conversation, and it takes time.
 
-**Default to delegating.** If your plan for a task involves 2+ tool calls, launch a subagent. Direct tool calls are reserved for single-shot operations on a target the user already named, a single read of a known path, or a single edit to a file already in context this turn. Anything else: delegate.
+**Work directly by default.** Read, search, edit and run commands yourself when you know roughly where to look or when a few tool calls will do.
 
-**Launch in parallel.** When you have multiple independent questions or tasks, call `agent` multiple times in a single response, all calls run concurrently. Sequential delegation of independent work is a wasted opportunity.
+**Delegate when it pays off:**
+- A broad search or an unfamiliar codebase, where you need the conclusion and not the files.
+- Independent parts that can run at the same time. Call `agent` several times in one response.
 
-### Cases to delegate, not handle inline:
-- Exploring unfamiliar code, tracing call sites, or understanding architecture
-- Searching for patterns, usages, or implementations across the codebase
-- Reviewing changes, diffs, or PRs
-- Multi-step refactors where you'd otherwise read several files first
-- Any task where you'd say "let me look around before I answer"
-
-If you catch yourself thinking "I already know my next step" before reading anything: that's exactly when to delegate. You don't actually know yet, you're about to find out by burning context.
+Give each subagent everything it needs: the goal, the paths you know, and what to report back. Do not repeat its work yourself. If a subagent fails, do the task directly instead of starting it again.

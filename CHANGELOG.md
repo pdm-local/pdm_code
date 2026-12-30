@@ -2,6 +2,8 @@
 
 # 1.30.0
 
+- The model works directly by default and delegates to subagents only for broad searches or independent parts. Before, the prompt told it to delegate anything with two or more tool calls.
+- The model sees up to 8,000 characters of a command's output instead of 2,000, still the start and the end, so it needs to repeat test runs less often.
 - `read_file` and `search_document` ask before opening files that usually hold secrets (`.env`, private keys, `credentials.json` and similar) in every mode except yolo, and content search leaves them out. A headless run stops instead of reading them.
 - Shell commands and custom tools no longer receive `PDM_*` variables or the variables provider settings read an `apiKey` from.
 - `rm` on `/`, `~` or `$HOME` is refused however its options are written. Before, only `rm -rf /` was.
