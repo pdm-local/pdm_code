@@ -45,60 +45,32 @@ test('createTokenizer detects Anthropic from claude model name', t => {
 });
 
 // Test createTokenizer with Llama provider detection
-test('createTokenizer detects Llama from llama model name', t => {
-	const tokenizer = createTokenizer('custom', 'llama-3-8b');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
+for (const model of [
+	'codellama-7b',
+	'llama-2-13b',
+	'llama2:7b',
+	'mixtral-8x7b',
+	'mistral-7b',
+	'phi-3',
+]) {
+	test(`createTokenizer uses the Llama 2 vocabulary for ${model}`, t => {
+		t.true(createTokenizer('custom', model) instanceof LlamaTokenizer);
+	});
+}
 
-test('createTokenizer detects Llama from mistral model name', t => {
-	const tokenizer = createTokenizer('custom', 'mistral-7b');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from qwen model name', t => {
-	const tokenizer = createTokenizer('custom', 'qwen-2.5');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from gemma model name', t => {
-	const tokenizer = createTokenizer('custom', 'gemma-2b');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from phi model name', t => {
-	const tokenizer = createTokenizer('custom', 'phi-3');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from codellama model name', t => {
-	const tokenizer = createTokenizer('custom', 'codellama-7b');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from deepseek model name', t => {
-	const tokenizer = createTokenizer('custom', 'deepseek-coder');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from mixtral model name', t => {
-	const tokenizer = createTokenizer('custom', 'mixtral-8x7b');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from ollama provider', t => {
-	const tokenizer = createTokenizer('ollama', 'custom-model');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from llama.cpp provider', t => {
-	const tokenizer = createTokenizer('llama.cpp', 'custom-model');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
-
-test('createTokenizer detects Llama from local provider', t => {
-	const tokenizer = createTokenizer('local', 'custom-model');
-	t.true(tokenizer instanceof LlamaTokenizer);
-});
+// Their vocabularies are far larger than Llama 2's, which overcounts them.
+for (const model of [
+	'llama3.1-8b',
+	'mistral5-nano-95b',
+	'qwen3.5-9b',
+	'gemma4-12b',
+	'deepseek-coder',
+	'llama-4-scout',
+]) {
+	test(`createTokenizer uses o200k for ${model}`, t => {
+		t.is(createTokenizer('ollama', model).getName(), 'generic-o200k');
+	});
+}
 
 // Test createTokenizer with fallback
 test('createTokenizer returns GenericTokenizer for unknown provider', t => {
@@ -111,15 +83,15 @@ test('createTokenizer returns GenericTokenizer for unknown provider', t => {
 
 // Test cloud suffix stripping
 test('createTokenizer strips :cloud suffix from model name', t => {
-	const tokenizer = createTokenizer('ollama', 'llama-3:cloud');
+	const tokenizer = createTokenizer('ollama', 'llama-2:cloud');
 	t.true(tokenizer instanceof LlamaTokenizer);
-	t.is(tokenizer.getName(), 'llama-llama-3');
+	t.is(tokenizer.getName(), 'llama-llama-2');
 });
 
 test('createTokenizer strips -cloud suffix from model name', t => {
-	const tokenizer = createTokenizer('ollama', 'llama-3-cloud');
+	const tokenizer = createTokenizer('ollama', 'llama-2-cloud');
 	t.true(tokenizer instanceof LlamaTokenizer);
-	t.is(tokenizer.getName(), 'llama-llama-3');
+	t.is(tokenizer.getName(), 'llama-llama-2');
 });
 
 // Test case insensitivity

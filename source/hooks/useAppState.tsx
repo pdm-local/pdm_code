@@ -53,7 +53,10 @@ export function messageTokenCacheKey(
 	provider: string,
 	model: string,
 ): string {
-	const content = message.content || '';
+	// Everything countTokens looks at has to be part of the key.
+	const content =
+		(message.content || '') +
+		(message.tool_calls?.length ? JSON.stringify(message.tool_calls) : '');
 
 	// Two independent FNV-1a lanes, giving ~64 bits of key. One 32-bit lane
 	// would leave a ~1e-4 collision chance across a full cache, and a collision
@@ -68,7 +71,7 @@ export function messageTokenCacheKey(
 
 	return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}:${
 		content.length
-	}:${message.role}:${provider}:${model}`;
+	}:${message.images?.length ?? 0}:${message.role}:${provider}:${model}`;
 }
 
 export type ActiveMode =

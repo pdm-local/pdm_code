@@ -9,6 +9,7 @@ import {
 	autoCompactSessionOverrides,
 	maybeAutoCompact,
 	performAutoCompact,
+	recordContextUsage,
 	resetAutoCompactSession,
 	setAutoCompactEnabled,
 	setAutoCompactMode,
@@ -198,6 +199,8 @@ test('performAutoCompact returns messages without system role when compression t
 	const oldContent = 'old context sentence. '.repeat(60); // ~900 chars ≈ 225 tokens > 50 tokens (50%)
 	const messages: Message[] = [
 		{role: 'user', content: oldContent},
+		{role: 'assistant', content: 'ack'},
+		{role: 'user', content: 'recent question'},
 	];
 	const systemMessage: Message = {
 		role: 'system',
@@ -260,7 +263,9 @@ test('performAutoCompact counts native tool definitions toward the gate (fires w
 	setupAutoCompactEnv(1000);
 
 	const messages: Message[] = [
-		{role: 'user', content: 'Tell me a story. '.repeat(10)}, // ~170 chars ≈ 43 tokens
+		{role: 'user', content: 'Tell me a story. '.repeat(80)}, // ~1360 chars ≈ 320 tokens
+		{role: 'assistant', content: 'ack'},
+		{role: 'user', content: 'recent question'},
 	];
 	const systemMessage: Message = {
 		role: 'system',
@@ -319,7 +324,11 @@ test('performAutoCompact calls notification callback with reduction info', async
 	setupAutoCompactEnv(100);
 
 	const oldContent = 'old context sentence. '.repeat(60);
-	const messages: Message[] = [{role: 'user', content: oldContent}];
+	const messages: Message[] = [
+		{role: 'user', content: oldContent},
+		{role: 'assistant', content: 'ack'},
+		{role: 'user', content: 'recent question'},
+	];
 	const systemMessage: Message = {
 		role: 'system',
 		content: 'You are a helpful assistant.',
@@ -357,7 +366,11 @@ test('performAutoCompact does not call notification when notifyUser is false', a
 	setupAutoCompactEnv(100);
 
 	const oldContent = 'old context sentence. '.repeat(60);
-	const messages: Message[] = [{role: 'user', content: oldContent}];
+	const messages: Message[] = [
+		{role: 'user', content: oldContent},
+		{role: 'assistant', content: 'ack'},
+		{role: 'user', content: 'recent question'},
+	];
 	const systemMessage: Message = {
 		role: 'system',
 		content: 'You are a helpful assistant.',
@@ -513,6 +526,8 @@ test('performAutoCompact skips LLM when strategy=mechanical', async t => {
 
 	const messages: Message[] = [
 		{role: 'user', content: 'old '.repeat(400)},
+		{role: 'assistant', content: 'ack'},
+		{role: 'user', content: 'recent question'},
 	];
 	const systemMessage: Message = {role: 'system', content: 'sys'};
 	const client = makeStubClient(() => 'should not be called');
@@ -828,7 +843,9 @@ test('maybeAutoCompact omits native tools from the gate when toolsDisabled', asy
 		}),
 	};
 	const messages: Message[] = [
-		{role: 'user', content: 'Tell me a story. '.repeat(10)},
+		{role: 'user', content: 'Tell me a story. '.repeat(80)},
+		{role: 'assistant', content: 'ack'},
+		{role: 'user', content: 'recent question'},
 	];
 	const systemMessage: Message = {
 		role: 'system',
@@ -880,3 +897,189 @@ test('maybeAutoCompact uses caller-supplied provider and model over the client',
 	t.not(result, messages, 'compaction must run on the caller-supplied model');
 });
 
+
+// ==================== When to compact ====================
+
+const SYSTEM: Message = {role: 'system', content: 'sys'};
+const WORDS = 'alpha beta gamma delta ';
+
+/** A client whose summary requests are counted. */
+function makeCountingClient(summary = '## Context\nshort') {
+	const client = {
+		calls: [] as Message[][],
+		getCurrentModel: () => 'some-model',
+		getProviderConfig: () => ({name: 'some-server'}),
+		chat: async (messages: Message[]) => {
+			client.calls.push(messages);
+			return {choices: [{message: {role: 'assistant', content: summary}}]};
+		},
+	};
+	return client as unknown as LLMClient & {calls: Message[][]};
+}
+
+/** About `tokens` tokens of text (one word is one token). */
+const text = (tokens: number) => WORDS.repeat(Math.ceil(tokens / 4));
+
+test('the threshold applies when a turn starts, and later in the middle of a task', async t => {
+	setupAutoCompactEnv(10_000);
+	setAutoCompactThreshold(60);
+	const history: Message[] = [
+		{role: 'user', content: text(3500)},
+		{role: 'assistant', content: text(3500)},
+	];
+	const midTask: Message[] = [
+		...history,
+		{
+			role: 'assistant',
+			content: '',
+			tool_calls: [{id: 'a', function: {name: 'read_file', arguments: {}}}],
+		},
+		{role: 'tool', content: 'ok', tool_call_id: 'a', name: 'read_file'},
+	];
+	const atStart: Message[] = [...history, {role: 'user', content: 'next'}];
+
+	const client = makeCountingClient();
+	t.is(await maybeAutoCompact(midTask, SYSTEM, client), midTask);
+	t.not(await maybeAutoCompact(atStart, SYSTEM, client), atStart);
+});
+
+test('the server count wins over the estimate', async t => {
+	setupAutoCompactEnv(10_000);
+	setAutoCompactThreshold(60);
+	const messages: Message[] = [
+		{role: 'user', content: text(2500)},
+		{role: 'assistant', content: text(2500)},
+		{role: 'user', content: 'next'},
+	];
+	const client = makeCountingClient();
+	t.is(await maybeAutoCompact(messages, SYSTEM, client), messages);
+
+	recordContextUsage(client, messages, {usage: {inputTokens: 7000}});
+	const longer: Message[] = [...messages, {role: 'user', content: 'and this'}];
+	t.not(await maybeAutoCompact(longer, SYSTEM, client), longer);
+});
+
+test('a server that reports only the uncached tokens is not believed', async t => {
+	setupAutoCompactEnv(10_000);
+	setAutoCompactThreshold(60);
+	const messages: Message[] = [
+		{role: 'user', content: text(4000)},
+		{role: 'assistant', content: text(4000)},
+		{role: 'user', content: 'next'},
+	];
+	const client = makeCountingClient();
+	recordContextUsage(client, messages, {usage: {inputTokens: 12}});
+	t.not(await maybeAutoCompact(messages, SYSTEM, client), messages);
+});
+
+test('tool call arguments and images count toward the limit', async t => {
+	setupAutoCompactEnv(10_000);
+	setAutoCompactThreshold(60);
+	const write: Message[] = [
+		{role: 'user', content: 'write it'},
+		{
+			role: 'assistant',
+			content: '',
+			tool_calls: [
+				{
+					id: 'a',
+					function: {name: 'write_file', arguments: {content: text(7000)}},
+				},
+			],
+		},
+		{role: 'tool', content: 'ok', tool_call_id: 'a', name: 'write_file'},
+		{role: 'assistant', content: 'done'},
+		{role: 'user', content: 'thanks'},
+		{role: 'assistant', content: 'ok'},
+		{role: 'user', content: 'next'},
+	];
+	t.not(await maybeAutoCompact(write, SYSTEM, makeCountingClient()), write);
+
+	const image = {data: 'QUJD', mediaType: 'image/png', source: 'shot.png'};
+	const pictures: Message[] = [
+		{role: 'user', content: 'look', images: Array(6).fill(image)},
+		{role: 'assistant', content: 'seen'},
+		{role: 'user', content: 'next'},
+	];
+	const compacted = await maybeAutoCompact(
+		pictures,
+		SYSTEM,
+		makeCountingClient(),
+	);
+	t.not(compacted, pictures);
+	t.false(compacted.some(message => message.images?.length));
+});
+
+test('newest messages stay word for word up to a fifth of the window', async t => {
+	setupAutoCompactEnv(10_000);
+	setAutoCompactThreshold(60);
+	const recent: Message[] = Array.from({length: 6}, (_, i) => ({
+		role: i % 2 === 0 ? 'user' : 'assistant',
+		content: `recent ${i} ${text(200)}`,
+	}));
+	const messages: Message[] = [
+		{role: 'user', content: text(3500)},
+		{role: 'assistant', content: text(3500)},
+		...recent,
+	];
+	const compacted = await maybeAutoCompact(
+		messages,
+		SYSTEM,
+		makeCountingClient(),
+	);
+	t.is(compacted.length, 7);
+	t.deepEqual(compacted.slice(1), recent);
+});
+
+test('one compaction that cannot get below the limit is not repeated every turn', async t => {
+	setupAutoCompactEnv(10_000);
+	setAutoCompactThreshold(60);
+	const client = makeCountingClient();
+	let messages: Message[] = [
+		{role: 'user', content: text(500)},
+		{role: 'assistant', content: 'ok'},
+		{role: 'assistant', content: 'one more'},
+		{role: 'user', content: text(6500)},
+	];
+	messages = await maybeAutoCompact(messages, SYSTEM, client);
+	t.is(client.calls.length, 1);
+	messages = [
+		...messages,
+		{role: 'assistant', content: 'reply'},
+		{role: 'user', content: 'next'},
+	];
+	t.is(await maybeAutoCompact(messages, SYSTEM, client), messages);
+	t.is(client.calls.length, 1);
+});
+
+test('long tool results are cut when the newest messages alone fill a small window', async t => {
+	setupAutoCompactEnv(8000);
+	const messages: Message[] = [
+		{role: 'user', content: 'read them'},
+		{
+			role: 'assistant',
+			content: '',
+			tool_calls: ['a', 'b', 'c'].map(id => ({
+				id,
+				function: {name: 'read_file', arguments: {}},
+			})),
+		},
+		...['a', 'b', 'c'].map(
+			(id): Message => ({
+				role: 'tool',
+				content: text(3500),
+				tool_call_id: id,
+				name: 'read_file',
+			}),
+		),
+	];
+	const compacted = await maybeAutoCompact(
+		messages,
+		SYSTEM,
+		makeCountingClient(),
+	);
+	const tools = compacted.filter(message => message.role === 'tool');
+	t.is(tools.length, 3);
+	t.true(tools.every(tool => tool.content.length < 10_500));
+	t.true(tools.every(tool => tool.content.includes('truncated')));
+});

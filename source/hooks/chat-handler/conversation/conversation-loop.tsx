@@ -24,7 +24,7 @@ import {
 	stripThinkTags,
 } from '@/tool-calling/index';
 import {resolveToolApproval} from '@/tools/approval-policy';
-import {loadTasks} from '@/tools/tasks/storage';
+import {loadOpenTaskLines, loadTasks} from '@/tools/tasks/storage';
 import type {Task} from '@/tools/tasks/types';
 import type {ToolManager} from '@/tools/tool-manager';
 import {isSingleToolProfile} from '@/tools/tool-profiles';
@@ -39,10 +39,9 @@ import type {
 	ToolResult,
 } from '@/types/core';
 import {buildResponseUsageBounded} from '@/usage/response-usage';
-import {maybeAutoCompact} from '@/utils/auto-compact';
+import {chatWithCompaction} from '@/utils/chat-with-compaction';
 import {buildCompletionNote} from '@/utils/completion-note';
 import {MessageBuilder} from '@/utils/message-builder';
-import {capMessagesForModel} from '@/utils/message-capping';
 import {compressMessages} from '@/utils/message-compression';
 import {infoMsg} from '@/utils/message-factory';
 import {getLastBuiltPrompt} from '@/utils/prompt-builder';
@@ -195,7 +194,7 @@ export const processAssistantResponse = async (
 ): Promise<void> => {
 	const {
 		systemMessage,
-		messages,
+		messages: incomingMessages,
 		client,
 		toolManager,
 		abortController,
@@ -237,7 +236,7 @@ export const processAssistantResponse = async (
 		workingDirectory,
 	} = params;
 	const walkthroughLifecycle =
-		params.walkthroughLifecycle ?? createWalkthroughLifecycle(messages);
+		params.walkthroughLifecycle ?? createWalkthroughLifecycle(incomingMessages);
 	const completionGate = params.completionGate ?? createCompletionGate();
 
 	const startTime = conversationStartTime ?? Date.now();
@@ -347,14 +346,6 @@ export const processAssistantResponse = async (
 	let streamedContent = '';
 	let streamedReasoning = '';
 
-	// Apply maxMessages cap: limit how many history messages are sent to the
-	// model. This is a model-context concern only - the full history is always
-	// written to disk by useSessionAutosave. The system message is prepended
-	// outside the slice and is never counted against the limit.
-	const sessionConfig = getAppConfig().sessions;
-	const maxMessages = sessionConfig?.maxMessages ?? 1000;
-	const cappedMessages = capMessagesForModel(messages, maxMessages);
-
 	// Ink repaints at 30fps, so pushing React state on every token forces a full
 	// App reconcile per token for updates the terminal cannot show. Coalesce to
 	// a leading-edge flush (so the first token appears instantly) plus at most
@@ -398,24 +389,43 @@ export const processAssistantResponse = async (
 		if (flushPending) applyStreamedContent();
 	};
 
-	const result = await client
-		.chat(
-			[systemMessage, ...cappedMessages],
-			tools,
-			{
-				onToken: (token: string) => {
-					streamedContent += token;
-					scheduleStreamFlush();
-				},
-				onReasoningToken: (token: string) => {
-					streamedReasoning += token;
-					setStreamingReasoning(streamedReasoning);
-				},
-				onPrivacyEvent,
+	// Compacts the history first when it would not fit. `messages` is what the
+	// rest of this turn builds on: using the incoming history instead would
+	// silently undo a compaction the moment we recurse.
+	const {response: result, messages} = await chatWithCompaction({
+		client,
+		systemMessage,
+		messages: incomingMessages,
+		tools,
+		callbacks: {
+			onToken: (token: string) => {
+				streamedContent += token;
+				scheduleStreamFlush();
 			},
-			controller.signal,
-			modeOverrides,
-		)
+			onReasoningToken: (token: string) => {
+				streamedReasoning += token;
+				setStreamingReasoning(streamedReasoning);
+			},
+			onPrivacyEvent,
+		},
+		signal: controller.signal,
+		modeOverrides,
+		// The TUI tracks the active provider/model in app state; use those
+		// rather than re-deriving them from the client, which may lag a
+		// pending switch.
+		provider: currentProvider,
+		model: currentModel,
+		loadOpenTasks: () => loadOpenTaskLines(sessionId),
+		onNotify: notification => {
+			addToChatQueue(infoMsg(notification, 'auto-compact-notification'));
+		},
+		onCompacted: compacted => {
+			setMessages(compacted);
+			setTokenCount(0);
+			// The last reported usage describes the history before compaction.
+			setLastApiUsage?.(null);
+		},
+	})
 		// Runs on resolve, reject and abort alike, so the flush timer can never
 		// outlive the request.
 		.finally(cancelStreamFlush);
@@ -649,66 +659,22 @@ export const processAssistantResponse = async (
 		conversationStateManager.current.updateAssistantMessage(assistantMsg);
 	}
 
-	// Build the final messages array. `let` (not const) because auto-compact
-	// below may replace it with the compressed array, downstream tool-result
-	// builders and recursive calls must use the compressed messages, otherwise
-	// compression is silently undone the moment we recurse.
-	let updatedMessages = builder.build();
+	const updatedMessages = builder.build();
 
 	// Update messages state once with all changes
 	if (hasValidAssistantMessage) {
 		setMessages(updatedMessages);
 	}
 
-	// Check for auto-compact after messages are updated
-	// Note: This is awaited to prevent race conditions where setMessages(compressed)
-	// could overwrite newer state updates that happen while compression is in progress
-	let compactionOccurred = false;
-	try {
-		const beforeCompact = updatedMessages;
-		updatedMessages = await maybeAutoCompact(
-			updatedMessages,
-			systemMessage,
-			client,
-			// Native tool definitions occupy context out-of-band. Pass them so
-			// the gate matches the ctx% indicator; under XML/JSON fallback they
-			// already live inside systemMessage, so pass nothing to avoid
-			// double-counting.
-			result.toolsDisabled ? undefined : tools,
-			{
-				signal: controller.signal,
-				onNotify: notification => {
-					addToChatQueue(infoMsg(notification, 'auto-compact-notification'));
-				},
-				// The TUI tracks the active provider/model in app state; use those
-				// rather than re-deriving them from the client, which may lag a
-				// pending switch.
-				provider: currentProvider,
-				model: currentModel,
-			},
-		);
-
-		if (updatedMessages !== beforeCompact) {
-			setMessages(updatedMessages);
-			setTokenCount(0);
-			compactionOccurred = true;
-		}
-	} catch (_error) {
-		// Silently fail auto-compact, don't interrupt the conversation
-	}
-
 	// Record the API-reported usage for the context indicator. The snapshot is
 	// keyed to the post-response message count so the indicator can fall back
-	// to estimation once newer messages make it stale. After compaction the
-	// reported usage describes the pre-compaction context, so clear it (null)
-	// and let estimation recompute against the compressed history.
+	// to estimation once newer messages make it stale.
 	if (setLastApiUsage) {
 		const usage = result.usage;
 		// Store the snapshot when the provider reported any usable token field
 		// (input, output, or a lump-sum total). The indicator decides how to use
 		// it; a non-finite or wholly-empty report is treated as "no usage".
 		const hasReportedUsage =
-			!compactionOccurred &&
 			!!usage &&
 			(Number.isFinite(usage.inputTokens) ||
 				Number.isFinite(usage.outputTokens) ||

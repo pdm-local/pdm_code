@@ -1,5 +1,6 @@
 import type {Message} from '@/types/core';
 import type {Tokenizer} from '../../types/tokenization';
+import {countMessageExtras} from '../message-extras';
 
 /**
  * Fallback tokenizer for unsupported models
@@ -17,7 +18,11 @@ export class FallbackTokenizer implements Tokenizer {
 		const role = message.role || '';
 
 		// Count tokens for content + a small overhead for role and formatting
-		return this.encode(content) + Math.ceil(role.length / this.CHARS_PER_TOKEN);
+		return (
+			this.encode(content) +
+			Math.ceil(role.length / this.CHARS_PER_TOKEN) +
+			countMessageExtras(message, text => this.encode(text))
+		);
 	}
 
 	getName(): string {

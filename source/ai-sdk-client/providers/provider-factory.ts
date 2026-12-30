@@ -524,6 +524,9 @@ export async function createProvider(
 			apiKey: config.apiKey ?? 'dummy-key',
 			fetch: createUndiciFetch(undiciAgent),
 			headers,
+			// Without this a streamed reply carries no token counts, and the
+			// context indicator and auto-compact are left with an estimate.
+			includeUsage: true,
 		}),
 	};
 }

@@ -129,6 +129,16 @@ export function compressMessages(
 	};
 }
 
+/** Note that stands in for images a compaction removes from the history. */
+export function describeDroppedImages(message: Message): string {
+	return (message.images ?? [])
+		.map(
+			image =>
+				`\n[Image removed when the context was compacted: ${image.source ?? 'no name'}]`,
+		)
+		.join('');
+}
+
 // Compress a segment of messages excluding system and recent
 function compressMessageSegment(
 	messages: Message[],
@@ -168,7 +178,15 @@ function compressMessageSegment(
 		// Handle user messages, summarize if verbose
 		if (msg.role === 'user') {
 			const compressedUser = compressUserMessage(msg, mode);
-			compressed.push(compressedUser);
+			compressed.push(
+				msg.images?.length
+					? {
+							...compressedUser,
+							content: compressedUser.content + describeDroppedImages(msg),
+							images: undefined,
+						}
+					: compressedUser,
+			);
 			i++;
 			continue;
 		}

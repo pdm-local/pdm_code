@@ -23,6 +23,23 @@ function describeError(error: Error): string {
 	return error.message || error.name || 'Unknown error';
 }
 
+// How servers say "this request does not fit": llama.cpp, vLLM, OpenAI,
+// Anthropic, Google, Ollama, plus this module's own wording.
+const CONTEXT_OVERFLOW =
+	/context too large|too many tokens|context length|context window|exceeds?.{0,40}context|(?:prompt|input|request) is too (?:long|large)|input token count.{0,40}exceeds|reduce the number of tokens/i;
+
+/** Whether an error says the request was larger than the model's context. */
+export function isContextOverflowError(error: unknown): boolean {
+	return error instanceof Error && CONTEXT_OVERFLOW.test(error.message);
+}
+
+/** The context size named in a llama.cpp overflow error, when there is one. */
+export function contextSizeFromError(error: unknown): number | null {
+	if (!(error instanceof Error)) return null;
+	const match = /context size \((\d+)/i.exec(error.message);
+	return match?.[1] ? Number.parseInt(match[1], 10) : null;
+}
+
 /**
  * Parses API errors into user-friendly messages.
  * Exported for testing purposes.
@@ -86,6 +103,9 @@ function parseAPIErrorInternal(error: unknown): string {
 		if (statusCode) {
 			switch (statusCode) {
 				case 400: {
+					if (CONTEXT_OVERFLOW.test(cleanMessage)) {
+						return `Context too large: ${cleanMessage}`;
+					}
 					const url = rootError.url ? `\nURL: ${rootError.url}` : '';
 					const body =
 						rootError.responseBody && rootError.responseBody !== cleanMessage

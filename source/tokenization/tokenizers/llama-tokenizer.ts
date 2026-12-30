@@ -6,6 +6,7 @@
 import llamaTokenizer from 'llama-tokenizer-js';
 import type {Message} from '@/types/core';
 import type {Tokenizer} from '../../types/tokenization';
+import {countMessageExtras} from '../message-extras';
 
 export class LlamaTokenizer implements Tokenizer {
 	private modelName: string;
@@ -32,7 +33,12 @@ export class LlamaTokenizer implements Tokenizer {
 		// Approximate overhead for message formatting
 		const messageOverhead = 6;
 
-		return this.encode(content) + this.encode(role) + messageOverhead;
+		return (
+			this.encode(content) +
+			this.encode(role) +
+			messageOverhead +
+			countMessageExtras(message, text => this.encode(text))
+		);
 	}
 
 	getName(): string {

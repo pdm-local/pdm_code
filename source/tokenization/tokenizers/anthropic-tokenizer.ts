@@ -6,6 +6,7 @@
 import {countTokens as anthropicCountTokens} from '@anthropic-ai/tokenizer';
 import type {Message} from '@/types/core';
 import type {Tokenizer} from '../../types/tokenization';
+import {countMessageExtras} from '../message-extras';
 
 /**
  * Anthropic tokenizer for Claude models
@@ -34,7 +35,12 @@ export class AnthropicTokenizer implements Tokenizer {
 		// Approximate overhead for message formatting
 		const messageOverhead = 3;
 
-		return this.encode(content) + this.encode(role) + messageOverhead;
+		return (
+			this.encode(content) +
+			this.encode(role) +
+			messageOverhead +
+			countMessageExtras(message, text => this.encode(text))
+		);
 	}
 
 	getName(): string {

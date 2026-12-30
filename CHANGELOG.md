@@ -2,6 +2,11 @@
 
 # 1.30.0
 
+- Auto-compact now checks the size right before each request instead of after the model's reply, so tool results and attached files are included. It uses the token count the server reported, applies your threshold when a turn starts, and waits 20 points longer in the middle of a task.
+- Fixed missing token counts with OpenAI-compatible servers such as llama.cpp: they send counts for a streamed reply only when asked, and PDM Code did not ask.
+- When the server answers that the context is too large, PDM Code compacts and sends the request again, once, instead of ending the turn.
+- Compaction keeps the newest messages up to a fifth of the context window word for word (before: always two), and its summary now has sections for your requests and for findings, plus the open tasks. The summariser reads the end of long tool results and the model's reasoning, which it used to miss. A compaction that cannot get below the limit is no longer repeated on every turn.
+- Token estimates are closer for current models. The old Llama 2 vocabulary counted 10 to 39% too many tokens for Llama 3.1, Mistral 5, Qwen 3.5, Gemma 4 and gpt-oss (4 source files each); o200k is used now. Tool call arguments and images count too, which they did not before.
 - The setup wizard starts with "Enter the URL of a model server": it lists that server's models with their context size, then asks which model should lead and which one the subagents use. For Ollama on this computer it shows each model's size and marks the ones that may not fit in its memory.
 - Added the `subagentModel` setting (`/settings providers`, Subagent Model): the model for every subagent that does not name its own, from any configured provider.
 - When the setup wizard cannot list a server's models, it shows the address it tried and the reason, and waits 20 seconds instead of 5 for a server of your own.

@@ -1565,7 +1565,8 @@ test.serial('processAssistantResponse - resets token count after successful auto
 		(event): event is {type: 'setMessages'; messages: Message[]} =>
 			event.type === 'setMessages',
 	);
-	const compressedMessages = setMessagesEvents.at(-1)?.messages;
+	// The history is compacted before the request, so it is set first.
+	const compressedMessages = setMessagesEvents[0]?.messages;
 	t.truthy(compressedMessages, 'setMessages should have been called');
 	t.not(compressedMessages?.[0]?.content, oldVerboseContent);
 	t.true((compressedMessages?.[0]?.content.length ?? 0) < oldVerboseContent.length);
@@ -1845,6 +1846,8 @@ test.serial('processAssistantResponse - tool execution result appends to compact
 	// Context limit high enough that first turn compresses but subsequent turns don't
 	// re-trigger (prevents infinite LLM summarization loop during recursion).
 	setSessionContextLimit(200);
+	// Mechanical, so the summary request does not use up the first mock reply.
+	setAutoCompactStrategy('mechanical');
 
 	const oldVerboseContent = 'old verbose context sentence. '.repeat(60);
 	// Multiple old messages so some are outside keepRecent=2 window.
@@ -1920,6 +1923,8 @@ test.serial('processAssistantResponse - auto-nudge builds on compacted messages 
 	// which will trigger the auto-nudge recursion path. We verify the nudge is added to
 	// compacted messages by checking the last setMessages before recursion.
 	setSessionContextLimit(100);
+	// Mechanical, so the summary request does not use up the first mock reply.
+	setAutoCompactStrategy('mechanical');
 
 	const oldVerboseContent = 'old verbose context sentence. '.repeat(60);
 	// Multiple old messages so some are outside keepRecent=2 window.

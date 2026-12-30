@@ -117,6 +117,23 @@ export const TIPS = [
 export const TOKEN_THRESHOLD_WARNING_PERCENT = 80;
 export const TOKEN_THRESHOLD_CRITICAL_PERCENT = 95;
 
+// === AUTO-COMPACT ===
+// In the middle of a task compaction waits this many points past the user's
+// threshold, so the detail the model is working with is not summarised away.
+export const COMPACT_MID_TASK_EXTRA_PERCENT = 20;
+export const COMPACT_MAX_PERCENT = 95;
+// Room kept free for the reply: this many tokens, or this share of a small
+// context window.
+export const COMPACT_REPLY_RESERVE_TOKENS = 8192;
+export const COMPACT_REPLY_RESERVE_SHARE = 0.15;
+// Share of the context window whose newest messages stay word for word.
+export const COMPACT_KEEP_RECENT_SHARE = 0.2;
+// After a compaction that stayed over the limit, the context must grow by this
+// share of the window before the next attempt.
+export const COMPACT_RETRY_GROWTH_SHARE = 0.1;
+// Share of the context window the text to summarise may fill.
+export const COMPACT_TRANSCRIPT_SHARE = 0.6;
+
 // === TOOL APPROVAL ===
 // Non-interactive runs can't prompt, so a tool needing approval ends the run.
 // The notice is display-only chrome, but `isNonInteractiveModeComplete` detects
@@ -161,6 +178,9 @@ export const MIN_LANGUAGE_PERCENTAGE = 5;
 export const MAX_SECONDARY_LANGUAGES = 3;
 
 // === USAGE CALCULATOR ===
+// What one attached image counts as. Vision models resize an image and spend
+// roughly this many tokens on a full screen one.
+export const IMAGE_TOKEN_ESTIMATE = 1200;
 export const TOKENS_PER_TOOL_ESTIMATE = 150;
 // Per-tool JSON envelope the provider wraps each definition in (the `name`,
 // `description`, `input_schema`/`parameters` keys and surrounding braces) that

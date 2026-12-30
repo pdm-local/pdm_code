@@ -37,24 +37,12 @@ function detectProvider(
 		return 'anthropic';
 	}
 
+	// llama-tokenizer-js holds the Llama 1 and 2 vocabulary. Newer models have
+	// larger ones: on 4 source files it counted 10 to 39% too many tokens for
+	// Llama 3.1, Mistral 5, Qwen 3.5, Gemma 4 and gpt-oss, while o200k_base
+	// stayed between 11% too few and 1% too many.
 	if (
-		lowerModel.includes('llama') ||
-		lowerModel.includes('mistral') ||
-		lowerModel.includes('qwen') ||
-		lowerModel.includes('gemma') ||
-		lowerModel.includes('phi') ||
-		lowerModel.includes('codellama') ||
-		lowerModel.includes('deepseek') ||
-		lowerModel.includes('mixtral')
-	) {
-		return 'llama';
-	}
-
-	// Default to llama for local models (most common for local inference)
-	if (
-		lowerProvider.includes('ollama') ||
-		lowerProvider.includes('llama.cpp') ||
-		lowerProvider.includes('local')
+		/codellama|llama-?2(?!\d)|mixtral|mistral-?7b|phi-?3(?!\d)/.test(lowerModel)
 	) {
 		return 'llama';
 	}

@@ -6,6 +6,7 @@
 import {encoding_for_model, get_encoding, type TiktokenModel} from 'tiktoken';
 import type {Message} from '@/types/core';
 import type {Tokenizer} from '../../types/tokenization';
+import {countMessageExtras} from '../message-extras';
 
 /**
  * OpenAI tokenizer using tiktoken for accurate token counting
@@ -20,7 +21,7 @@ export class OpenAITokenizer implements Tokenizer {
 		try {
 			this.encoding = encoding_for_model(modelId as TiktokenModel);
 		} catch {
-			this.encoding = get_encoding('cl100k_base');
+			this.encoding = get_encoding('o200k_base');
 		}
 	}
 
@@ -41,7 +42,12 @@ export class OpenAITokenizer implements Tokenizer {
 		// <|im_start|>role\ncontent<|im_end|>
 		const messageOverhead = 4; // Approximate overhead per message
 
-		return this.encode(content) + this.encode(role) + messageOverhead;
+		return (
+			this.encode(content) +
+			this.encode(role) +
+			messageOverhead +
+			countMessageExtras(message, text => this.encode(text))
+		);
 	}
 
 	getName(): string {

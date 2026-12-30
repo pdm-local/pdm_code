@@ -49,6 +49,13 @@ export async function loadTasks(
 	}
 }
 
+/** Titles of the session's tasks that are not completed, with their status. */
+export async function loadOpenTaskLines(sessionId?: string): Promise<string[]> {
+	return (await loadTasks(sessionId))
+		.filter(task => task.status !== 'completed')
+		.map(task => `${task.title} (${task.status.replace('_', ' ')})`);
+}
+
 export async function saveTasks(
 	tasks: Task[],
 	sessionId?: string,

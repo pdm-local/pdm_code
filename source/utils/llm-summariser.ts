@@ -1,16 +1,32 @@
 import type {LLMClient, Message} from '@/types/core';
 import type {Tokenizer} from '@/types/tokenization';
-import {COMPRESSION_CONSTANTS} from './message-compression';
+import {
+	COMPRESSION_CONSTANTS,
+	describeDroppedImages,
+} from './message-compression';
 import {isModelFacing} from './message-visibility';
+import {truncateToolResult} from './truncate-tool-result';
 
 export interface SummariseWithLLMParams {
 	messages: Message[];
 	systemMessage: Message;
 	client: LLMClient;
 	tokenizer: Tokenizer;
+	/** At least this many of the newest messages stay word for word. */
 	keepRecentMessages?: number;
+	/** Keep more than that while they fit in this many tokens. */
+	keepRecentTokens?: number;
+	/** Cut the text to summarise to this many tokens, so the request fits. */
+	maxTranscriptTokens?: number;
+	/** Unfinished items of the task list, repeated below the summary. */
+	openTasks?: string[];
 	signal?: AbortSignal;
 }
+
+// How much of one message the summariser reads. Both keep the start and the
+// end: a result cut to its start loses exactly what a command prints last.
+const TRANSCRIPT_TOOL_RESULT_CHARS = 4000;
+const TRANSCRIPT_REASONING_CHARS = 1500;
 
 const SUMMARISER_SYSTEM_PROMPT = `You compact coding-agent conversations without losing information that future turns will need.
 
@@ -19,11 +35,17 @@ Output a single markdown summary of the segment below. Use exactly these section
 ## Context
 One or two sentences: what the user is working on and the current state.
 
+## User requests
+Every instruction the user gave that still applies, in order, in the user's own words (shortened if long). Include limits and preferences ("do not touch X"). Copy this section forward from an earlier <conversation-summary>.
+
 ## Decisions
 Choices made by the user or agent that should not be revisited (libraries, approaches, naming, architecture, scope cuts). One bullet each, with the reason if stated.
 
 ## Files modified
 Each touched file as a bullet: \`path/to/file\`, short description of what changed.
+
+## Findings
+Facts learned from files, commands and searches that the task needs: exact values, names, line numbers, error messages. Say which file or command each one came from, and copy this section forward from an earlier <conversation-summary>.
 
 ## Tools used
 Notable tool invocations and their outcomes (commands run, searches performed, errors encountered). Skip trivial reads.
@@ -34,9 +56,63 @@ Anything unresolved, blocked, or explicitly deferred.
 Rules:
 - Be terse. Every sentence must add information a future turn needs.
 - Preserve exact identifiers (file paths, function names, error messages, version numbers).
-- Do not invent details. If something is uncertain, omit it.
+- Do not invent details. If something is uncertain, omit it. Name what was looked at but cut from the segment ("read b.ts, value not visible").
 - Do not address the user. Write in third person.
 - Output only the summary, no preamble or sign-off.`;
+
+/**
+ * Index where the newest messages, kept word for word, begin.
+ *
+ * Starts from `keepRecentMessages` and keeps adding older messages while they
+ * fit in `keepRecentTokens`. The boundary never lands on a `tool` message: a
+ * tool result whose owning assistant(tool_calls) turn was
+ * summarised away is an orphan. OpenAI-compatible providers reject that
+ * sequence, or, worse, answer with an empty completion.
+ */
+export function findRecentStart(
+	messages: Message[],
+	tokenizer: Tokenizer,
+	options: {keepRecentMessages?: number; keepRecentTokens?: number} = {},
+): number {
+	const {
+		keepRecentMessages = COMPRESSION_CONSTANTS.DEFAULT_KEEP_RECENT_MESSAGES,
+		keepRecentTokens = 0,
+	} = options;
+	let start = Math.max(0, messages.length - keepRecentMessages);
+	let used = 0;
+	for (let i = messages.length - 1; i >= 0; i--) {
+		used += tokenizer.countTokens(messages[i]);
+		if (used > keepRecentTokens) break;
+		start = Math.min(start, i);
+	}
+	// Drop the results along with a call that did not fit, when enough remains.
+	let after = start;
+	while (messages[after]?.role === 'tool') {
+		after++;
+	}
+	if (messages.length - after >= keepRecentMessages) {
+		return after;
+	}
+	while (start > 0 && messages[start]?.role === 'tool') {
+		start--;
+	}
+	return start;
+}
+
+/** Cut the middle out of a transcript that would not fit the model itself. */
+function fitTranscript(
+	transcript: string,
+	tokenizer: Tokenizer,
+	maxTokens?: number,
+): string {
+	if (maxTokens === undefined) return transcript;
+	const tokens = tokenizer.encode(transcript);
+	if (tokens <= maxTokens) return transcript;
+	return truncateToolResult(
+		transcript,
+		Math.floor((transcript.length * maxTokens) / tokens),
+	);
+}
 
 /**
  * Summarise the compressible portion of a conversation using the active LLM.
@@ -58,22 +134,17 @@ export async function summariseWithLLM(
 		systemMessage,
 		client,
 		tokenizer,
-		keepRecentMessages = COMPRESSION_CONSTANTS.DEFAULT_KEEP_RECENT_MESSAGES,
+		keepRecentMessages,
+		keepRecentTokens,
+		maxTranscriptTokens,
+		openTasks = [],
 		signal,
 	} = params;
 
-	// Determine where the verbatim "recent" tail begins. Walk the boundary
-	// backward while it would land on a `tool` message: keeping a tool result
-	// while summarising away its owning assistant(tool_calls) turn orphans the
-	// result (a `tool` message whose tool_call_id matches no preceding tool
-	// call). OpenAI-compatible providers reject that sequence, or, worse,
-	// answer with an empty completion, which is the failure this guards.
-	// Moving the boundary back pulls the owning assistant (and its sibling
-	// tool results) into `recent` so the pairing stays intact.
-	let splitIndex = Math.max(0, messages.length - keepRecentMessages);
-	while (splitIndex > 0 && messages[splitIndex]?.role === 'tool') {
-		splitIndex--;
-	}
+	const splitIndex = findRecentStart(messages, tokenizer, {
+		keepRecentMessages,
+		keepRecentTokens,
+	});
 
 	const compressible: Message[] = [];
 	const recent: Message[] = [];
@@ -97,7 +168,11 @@ export async function summariseWithLLM(
 		return null;
 	}
 
-	const transcript = serialiseTranscript(compressible);
+	const transcript = fitTranscript(
+		serialiseTranscript(compressible),
+		tokenizer,
+		maxTranscriptTokens,
+	);
 
 	const summariserMessages: Message[] = [
 		{role: 'system', content: SUMMARISER_SYSTEM_PROMPT},
@@ -119,9 +194,13 @@ export async function summariseWithLLM(
 		return null;
 	}
 
+	const taskNote =
+		openTasks.length > 0
+			? `\n\nOpen items on the task list:\n${openTasks.map(task => `- ${task}`).join('\n')}`
+			: '';
 	const summaryMessage: Message = {
 		role: 'user',
-		content: `<conversation-summary>\n${summaryContent}\n</conversation-summary>\n\n(The above is an automated summary of earlier conversation. Continue from the most recent message.)`,
+		content: `<conversation-summary>\n${summaryContent}\n</conversation-summary>${taskNote}\n\n(The above is an automated summary of earlier conversation. File contents and command output from before it are gone: when you need a detail it does not state, read the file or run the command again, never guess. Continue from the most recent message.)`,
 	};
 
 	// Recompute token count to verify we actually saved space; if the
@@ -143,9 +222,15 @@ function serialiseTranscript(messages: Message[]): string {
 	const lines: string[] = [];
 	for (const msg of messages) {
 		if (msg.role === 'user') {
-			lines.push(`## user\n${msg.content || ''}`);
+			lines.push(`## user\n${msg.content || ''}${describeDroppedImages(msg)}`);
 		} else if (msg.role === 'assistant') {
 			const parts: string[] = [];
+			// Models often state what they found only while thinking.
+			if (msg.reasoning) {
+				parts.push(
+					`[thinking]\n${truncateToolResult(msg.reasoning, TRANSCRIPT_REASONING_CHARS)}`,
+				);
+			}
 			if (msg.content) parts.push(msg.content);
 			if (msg.tool_calls && msg.tool_calls.length > 0) {
 				const calls = msg.tool_calls
@@ -162,7 +247,7 @@ function serialiseTranscript(messages: Message[]): string {
 			lines.push(`## assistant\n${parts.join('\n\n')}`);
 		} else if (msg.role === 'tool') {
 			lines.push(
-				`## tool: ${msg.name ?? 'unknown'}\n${truncate(msg.content || '', 1200)}`,
+				`## tool: ${msg.name ?? 'unknown'}\n${truncateToolResult(msg.content || '', TRANSCRIPT_TOOL_RESULT_CHARS)}`,
 			);
 		}
 	}

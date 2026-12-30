@@ -14,7 +14,7 @@ This matters most when you're on extended coding sessions or using paid APIs whe
 
 PDM Code has two compaction strategies, both available manually (`/compact`) and for auto-compact:
 
-- **`llm` (default)**: Calls the active model to write a structured markdown summary of the older messages (context, decisions, files modified, tools used, open questions). The older messages are replaced with a single synthetic summary message, while the most recent messages are kept verbatim. Higher fidelity at the cost of one extra round-trip.
+- **`llm` (default)**: Calls the active model to write a structured markdown summary of the older messages (context, user requests, decisions, files modified, findings, tools used, open questions). The older messages are replaced with a single synthetic summary message, while the newest messages are kept verbatim. Higher fidelity at the cost of one extra round-trip.
 - **`mechanical`**: Truncates each older message individually using regex heuristics. No network call, faster, lower fidelity. Used automatically as a fallback if the LLM path fails (network error, empty response, summary larger than original, etc.).
 
 Either way, the system preserves:
@@ -73,7 +73,18 @@ Before compression is applied, a backup is automatically created. You can restor
 
 ## Auto-Compact
 
-PDM Code can automatically compress the context when it reaches a certain percentage of the model's context limit.
+PDM Code checks the size of the context right before every request, with the tool results and attached files of that request included, and compacts when it is too large:
+
+| Moment | Compacts at |
+|--------|-------------|
+| A new message from you starts a turn | `threshold` (60% by default) |
+| In the middle of a task, after a tool result | `threshold` + 20 points, at most 95% (80% by default), so the detail the model is working with is not summarised away |
+| Always | before the room for the reply is gone: 8,192 tokens, or 15% of a small window |
+| The server answers that the context is too large | at once, then the request is sent again, once |
+
+The size is the token count the server reported for the last request, plus an estimate for what was added since. Before the first reply, everything is an estimate. Tool call arguments count, and each image counts as 1,200 tokens.
+
+The newest messages stay word for word up to a fifth of the context window, and at least two of them. If they fill a small window on their own, long tool results are cut to their start and end. When a compaction cannot get below the limit, the next one waits until the context has grown by another 10% of the window.
 
 ### Configuration
 
@@ -96,7 +107,7 @@ Add auto-compact settings to your `agents.config.json`:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | boolean | `true` | Enable/disable auto-compact |
-| `threshold` | number | `60` | Context usage percentage to trigger compression (50-95) |
+| `threshold` | number | `60` | Context usage percentage to trigger compression at the start of a turn (50-95) |
 | `strategy` | string | `"llm"` | Compaction strategy: `"llm"` or `"mechanical"` |
 | `mode` | string | `"conservative"` | Mechanical compression mode: `"default"`, `"conservative"`, `"aggressive"` (ignored when strategy is `"llm"`) |
 | `notifyUser` | boolean | `true` | Show notification when auto-compact runs |
@@ -122,10 +133,14 @@ Session overrides are temporary and reset when you restart PDM Code.
 The older portion of the conversation is serialised as a transcript and sent to the active model with a focused summariser prompt. The model returns a structured markdown summary covering:
 
 - **Context**: what the user is working on and current state
+- **User requests**: every instruction that still applies, in your words
 - **Decisions**: choices made by the user or agent that should not be revisited
 - **Files modified**: each touched file and what changed
+- **Findings**: exact values, names and errors learned so far, with their source
 - **Tools used**: notable tool invocations and their outcomes
 - **Open questions / TODO**: anything unresolved or deferred
+
+Open items of the task list are added below it, and each image that is removed leaves a note. The summary also tells the model to read a file again instead of guessing a detail that is no longer there. The summariser reads up to 4,000 characters of each tool result, from its start and its end.
 
 The synthetic summary replaces the older messages while the most recent ones are kept verbatim. During the LLM round-trip, the input is locked so you can't accidentally submit a new message mid-compaction.
 

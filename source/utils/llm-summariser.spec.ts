@@ -324,3 +324,89 @@ test('summariseWithLLM keeps a display-only notice that falls in the recent tail
 	t.truthy(notice, 'recent notices stay in history for rendering');
 	t.true(notice!.displayOnly, 'and stay filtered from the payload');
 });
+
+test('summariseWithLLM cuts a transcript that would not fit the model', async t => {
+	const tokenizer = makeTokenizer();
+	const client = makeClient(() => '## Context\nok');
+	const messages: Message[] = [
+		{role: 'user', content: `first ${'a'.repeat(20_000)} last`},
+		{role: 'assistant', content: 'recent'},
+		{role: 'user', content: 'recent'},
+	];
+	await summariseWithLLM({
+		messages,
+		systemMessage,
+		client,
+		tokenizer,
+		maxTranscriptTokens: 1000,
+	});
+	const sent = client.calls[0].at(-1)?.content ?? '';
+	t.true(tokenizer.encode(sent) < 1600);
+	t.regex(sent, /first/);
+	t.regex(sent, /last/);
+});
+
+test('summariseWithLLM asks for the user requests and repeats open tasks', async t => {
+	const client = makeClient(() => '## Context\nok');
+	const result = await summariseWithLLM({
+		messages: [
+			{role: 'user', content: 'a'.repeat(2000)},
+			{role: 'assistant', content: 'recent'},
+			{role: 'user', content: 'recent'},
+		],
+		systemMessage,
+		client,
+		tokenizer: makeTokenizer(),
+		openTasks: ['Add the login page (in progress)'],
+	});
+	t.regex(client.calls[0][0].content, /## User requests/);
+	t.regex(result?.[0].content ?? '', /- Add the login page \(in progress\)/);
+});
+
+test('summariseWithLLM leaves a note for each image it drops', async t => {
+	const client = makeClient(() => '## Context\nok');
+	await summariseWithLLM({
+		messages: [
+			{
+				role: 'user',
+				content: 'a'.repeat(2000),
+				images: [{data: 'QUJD', mediaType: 'image/png', source: 'shot.png'}],
+			},
+			{role: 'assistant', content: 'recent'},
+			{role: 'user', content: 'recent'},
+		],
+		systemMessage,
+		client,
+		tokenizer: makeTokenizer(),
+	});
+	t.regex(client.calls[0].at(-1)?.content ?? '', /Image removed.*shot\.png/);
+});
+
+test('summariseWithLLM shows the end of a long tool result and the reasoning', async t => {
+	const client = makeClient(() => '## Context\nok');
+	await summariseWithLLM({
+		messages: [
+			{role: 'user', content: 'read it'},
+			{
+				role: 'assistant',
+				content: '',
+				reasoning: 'The limit in a.py is 4711.',
+				tool_calls: [{id: 'a', function: {name: 'read_file', arguments: {}}}],
+			},
+			{
+				role: 'tool',
+				name: 'read_file',
+				tool_call_id: 'a',
+				content: `${'x'.repeat(9000)}\nMARKER = 42`,
+			},
+			{role: 'assistant', content: 'recent'},
+			{role: 'user', content: 'recent'},
+		],
+		systemMessage,
+		client,
+		tokenizer: makeTokenizer(),
+	});
+	const sent = client.calls[0].at(-1)?.content ?? '';
+	t.regex(sent, /MARKER = 42/);
+	t.regex(sent, /4711/);
+});
