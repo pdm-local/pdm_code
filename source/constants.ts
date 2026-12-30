@@ -121,6 +121,11 @@ export const TOKEN_THRESHOLD_CRITICAL_PERCENT = 95;
 // In the middle of a task compaction waits this many points past the user's
 // threshold, so the detail the model is working with is not summarised away.
 export const COMPACT_MID_TASK_EXTRA_PERCENT = 20;
+// On the user's own server a turn does not start above this size, whatever the
+// window. The server reads the whole chat again after it slept, loaded another
+// model or compacted. On a GB10 (30 December 2026, 1 run each) 330,000 tokens
+// took 9 to 10 minutes with two models, and a request ends after 10.
+export const COMPACT_OWN_SERVER_TOKENS = 250_000;
 export const COMPACT_MAX_PERCENT = 95;
 // Room kept free for the reply: this many tokens, or this share of a small
 // context window.

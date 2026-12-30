@@ -5,6 +5,7 @@
 - `/effort` sets how much the current model thinks (`off` to `max`), saved per model. Before, PDM Code sent no level to your own server, so each model used its default. If a model does not have the level, the nearest lower one it accepts is used. `reasoningEfforts` on a provider does the same from the settings file, and `pdm-sandbox` takes `--effort`.
 - On your own server, the model gets its own thinking of the current task back after each tool call, so it can go on from its plan. `sendReasoning` on a provider changes that.
 - Context sizes come from your own server while PDM Code runs, so a server started with a larger context needs no new setup. A `contextWindow` set by hand stays the upper limit.
+- Auto-compact also has a limit in tokens, `autoCompact.maxTokens`: 250,000 on your own server, none elsewhere. A local server can need more than the 10 minute timeout to read a longer chat again.
 - PDM Code no longer downloads the models.dev list when every provider is a server of your own.
 - Settings files are created readable by your user only, and two log lines no longer hold the start of a prompt or message. New page: `docs/features/privacy.md`, what is stored, where, and what leaves your computer.
 - Names that end in `.ts.net` count as a server on your own network.

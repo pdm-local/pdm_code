@@ -211,6 +211,7 @@ function loadAutoCompactConfig(): AutoCompactConfig {
 					threshold: validateThreshold(
 						autoCompact.threshold ?? defaults.threshold,
 					),
+					maxTokens: validateMaxTokens(autoCompact.maxTokens),
 					mode: validateMode(autoCompact.mode ?? defaults.mode),
 					strategy: validateStrategy(autoCompact.strategy ?? defaults.strategy),
 					notifyUser:
@@ -235,6 +236,13 @@ function loadTuneConfig(): Partial<TuneConfig> | undefined {
 			return null;
 		}) ?? undefined
 	);
+}
+
+// Undefined means the built-in limit; 0 means no limit
+function validateMaxTokens(maxTokens: unknown): number | undefined {
+	return typeof maxTokens === 'number' && maxTokens >= 0
+		? maxTokens
+		: undefined;
 }
 
 // Validate and clamp threshold to valid range (50-95)

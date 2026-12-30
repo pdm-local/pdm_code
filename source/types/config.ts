@@ -101,6 +101,8 @@ export type CompressionStrategy = 'llm' | 'mechanical';
 export interface AutoCompactConfig {
 	enabled: boolean;
 	threshold: number;
+	/** Compact at this many tokens even when `threshold` is not reached. */
+	maxTokens?: number;
 	mode: CompressionMode;
 	strategy: CompressionStrategy;
 	notifyUser: boolean;

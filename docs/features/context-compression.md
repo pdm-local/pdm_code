@@ -78,9 +78,12 @@ PDM Code checks the size of the context right before every request, with the too
 | Moment | Compacts at |
 |--------|-------------|
 | A new message from you starts a turn | `threshold` (60% by default) |
+| The same, on a server of your own | `maxTokens` (250,000 by default), if that comes first |
 | In the middle of a task, after a tool result | `threshold` + 20 points, at most 95% (80% by default), so the detail the model is working with is not summarised away |
 | Always | before the room for the reply is gone: 8,192 tokens, or 15% of a small window |
 | The server answers that the context is too large | at once, then the request is sent again, once |
+
+The token limit is there because a local server reads the whole chat again after it slept or loaded another model, and long chats take minutes. With `0`, a model with a window of 1,048,576 tokens uses 60% of it before it compacts; raise the provider's `requestTimeout` then, because the default is 10 minutes.
 
 The size is the token count the server reported for the last request, plus an estimate for what was added since. Before the first reply, everything is an estimate. Tool call arguments count, and each image counts as 1,200 tokens.
 
@@ -96,6 +99,7 @@ Add auto-compact settings to your `agents.config.json`:
     "autoCompact": {
       "enabled": true,
       "threshold": 60,
+      "maxTokens": 250000,
       "strategy": "llm",
       "mode": "conservative",
       "notifyUser": true
@@ -108,6 +112,7 @@ Add auto-compact settings to your `agents.config.json`:
 |--------|------|---------|-------------|
 | `enabled` | boolean | `true` | Enable/disable auto-compact |
 | `threshold` | number | `60` | Context usage percentage to trigger compression at the start of a turn (50-95) |
+| `maxTokens` | number | 250,000 on your own server, else none | Tokens that trigger compression at the start of a turn, even below `threshold`; a third more in the middle of a task. `0` turns it off |
 | `strategy` | string | `"llm"` | Compaction strategy: `"llm"` or `"mechanical"` |
 | `mode` | string | `"conservative"` | Mechanical compression mode: `"default"`, `"conservative"`, `"aggressive"` (ignored when strategy is `"llm"`) |
 | `notifyUser` | boolean | `true` | Show notification when auto-compact runs |

@@ -1083,3 +1083,64 @@ test('long tool results are cut when the newest messages alone fill a small wind
 	t.true(tools.every(tool => tool.content.length < 10_500));
 	t.true(tools.every(tool => tool.content.includes('truncated')));
 });
+
+// ==================== Ceiling in tokens ====================
+
+/** Compact a chat of about 1,000 tokens in a window of 100,000. */
+async function compactWithCeiling(
+	baseURL: string,
+	maxTokens?: number,
+	words = 1000,
+): Promise<Message[] | null> {
+	const client = {
+		getProviderConfig: () => ({
+			name: 'server',
+			type: 'openai',
+			models: ['some-model'],
+			contextWindow: 100_000,
+			config: {baseURL},
+		}),
+	} as unknown as LLMClient;
+	return performAutoCompact(
+		[
+			{role: 'user', content: 'word '.repeat(words)},
+			{role: 'assistant', content: 'reply'},
+			{role: 'user', content: 'more'},
+			{role: 'assistant', content: 'last reply'},
+			{role: 'user', content: 'next'},
+		],
+		{role: 'system', content: 'sys'},
+		'server',
+		'some-model',
+		{
+			enabled: true,
+			threshold: 60,
+			maxTokens,
+			mode: 'aggressive',
+			strategy: 'mechanical',
+			notifyUser: false,
+		},
+		undefined,
+		client,
+	);
+}
+
+test.serial('maxTokens compacts below the percentage', async t => {
+	const url = 'https://api.example.com/v1';
+	t.is(await compactWithCeiling(url), null);
+	t.is(await compactWithCeiling(url, 5000), null);
+	const compacted = await compactWithCeiling(url, 800);
+	t.truthy(compacted);
+	t.true((compacted?.[0]?.content.length ?? 0) < 4000);
+	t.is(await compactWithCeiling(url, 0), null);
+});
+
+test.serial('a server of your own has a ceiling without any setting', async t => {
+	const run = async (baseURL: string, maxTokens?: number) => {
+		setSessionContextLimit(10_000_000);
+		return (await compactWithCeiling(baseURL, maxTokens, 260_000)) !== null;
+	};
+	t.true(await run('http://127.0.0.1:1/v1'));
+	t.false(await run('http://127.0.0.1:1/v1', 0));
+	t.false(await run('https://api.example.com/v1'));
+});

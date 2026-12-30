@@ -3,6 +3,7 @@ import {
 	COMPACT_KEEP_RECENT_SHARE,
 	COMPACT_MAX_PERCENT,
 	COMPACT_MID_TASK_EXTRA_PERCENT,
+	COMPACT_OWN_SERVER_TOKENS,
 	COMPACT_REPLY_RESERVE_SHARE,
 	COMPACT_REPLY_RESERVE_TOKENS,
 	COMPACT_RETRY_GROWTH_SHARE,
@@ -27,6 +28,7 @@ import {compressMessages} from './message-compression';
 import {filterModelFacing} from './message-visibility';
 import {createSessionOverride} from './session-override';
 import {truncateToolResult} from './truncate-tool-result';
+import {isLocalURL} from './url-utils';
 
 export interface AutoCompactSessionOverrides {
 	enabled: boolean | null;
@@ -149,6 +151,13 @@ function shortenToolResults(
 	return result;
 }
 
+/** Most tokens a turn may start with, whatever the size of the window. */
+function tokenCeiling(maxTokens: number | undefined, client?: LLMClient) {
+	if (maxTokens !== undefined) return maxTokens || Infinity;
+	const baseUrl = client?.getProviderConfig?.().config?.baseURL;
+	return baseUrl && isLocalURL(baseUrl) ? COMPACT_OWN_SERVER_TOKENS : Infinity;
+}
+
 /**
  * Perform auto-compact on messages (async)
  * Returns compressed messages if compression was performed, null otherwise.
@@ -174,6 +183,7 @@ export async function performAutoCompact(
 	config: {
 		enabled: boolean;
 		threshold: number;
+		maxTokens?: number;
 		mode: CompressionMode;
 		strategy?: CompressionStrategy;
 		notifyUser: boolean;
@@ -249,9 +259,15 @@ export async function performAutoCompact(
 
 		// A server that refused a request we thought would fit has less room
 		// than we were told, or we counted too little.
-		const limit = options.force
+		const windowLimit = options.force
 			? Math.min(contextLimit ?? Infinity, totalTokens)
 			: (contextLimit as number);
+		// A ceiling in tokens works like a smaller window, so that what stays
+		// word for word shrinks with it.
+		const limit = Math.min(
+			windowLimit,
+			tokenCeiling(config.maxTokens, client) / (threshold / 100),
+		);
 		const reserve = Math.min(
 			COMPACT_REPLY_RESERVE_TOKENS,
 			limit * COMPACT_REPLY_RESERVE_SHARE,
@@ -278,7 +294,7 @@ export async function performAutoCompact(
 			}
 		}
 
-		const usagePercentage = Math.round((totalTokens / limit) * 100);
+		const usagePercentage = Math.round((totalTokens / windowLimit) * 100);
 		const notify = config.notifyUser ? onNotify : undefined;
 		const keepRecentTokens = limit * COMPACT_KEEP_RECENT_SHARE;
 		compressionBackup.storeBackup(messages);
