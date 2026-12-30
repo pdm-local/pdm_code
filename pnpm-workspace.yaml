@@ -8,6 +8,11 @@ trustPolicy: no-downgrade
 
 overrides:
   tmp: ">=0.2.6"
+  # Security fixes that a parent package has not picked up yet.
+  cross-spawn@7: "^7.1.2"
+  es-toolkit: "^1.53.1"
+  ws@8: "^8.23.4"
+  zod@4: "^4.6.6"
 
 allowBuilds:
   # Native file-watcher pulled in by @tailwindcss/cli. Only needed for

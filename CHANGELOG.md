@@ -2,6 +2,7 @@
 
 # 1.30.0
 
+- Updated dependencies with known vulnerabilities, among them `cross-spawn` (critical, Windows), `undici`, `ws`, `zod` and the MCP SDK.
 - Images work without setup on your own model server: PDM Code reads from its model list which models accept images (llama.cpp states this). `analyze_image` uses the current model when it can see, and otherwise names the models that can. Small models get the tool too.
 - Fixed requests failing after a switch to a model without vision when the conversation held an image: the image is left out for that model, with a note.
 - PDFs: text now comes with page marks, `read_file` takes `pages` (such as `3-7`), and pages without text (scans, drawings) are named instead of looking empty. `analyze_image` shows up to five PDF pages at a time. `@file.pdf` and `@file.docx` bring in the text. PDFs over 50 MB are refused. See `docs/features/documents.md`.
