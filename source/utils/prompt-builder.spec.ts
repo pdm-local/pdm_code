@@ -153,6 +153,14 @@ test('buildSystemPrompt - requires a truthful walkthrough when the tool is avail
 	t.true(result.includes('Only report tests you actually ran'));
 });
 
+test('buildSystemPrompt - one task call finishes a step and starts the next', t => {
+	const result = buildSystemPrompt('normal', undefined, ['write_tasks']);
+	t.regex(result, /`completed` and the next one `in_progress`/);
+	t.regex(result, /in the same response/);
+	t.false(result.includes('To start a step'));
+	t.regex(result, /Do not end your turn while a task is/);
+});
+
 test('buildSystemPrompt - excludes task management in plan mode', t => {
 	const result = buildSystemPrompt('plan', undefined, ['write_tasks', 'read_file']);
 	t.false(result.includes('TASK MANAGEMENT'));

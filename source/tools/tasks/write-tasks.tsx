@@ -76,10 +76,9 @@ export function createWriteTasksTool(
 ): PdmCodeToolExport {
 	const writeTasksCoreTool = tool({
 		description:
-			'Create and track your task list for multi-step work (3+ steps, multiple files, investigation, features, refactors). ' +
+			'Create and track your task list for work of 3 or more steps. ' +
 			'Pass the COMPLETE list every time, this REPLACES the entire list. ' +
-			'To start a task, resend every task with that one marked in_progress. ' +
-			'To finish a task, resend every task with it marked completed. ' +
+			'When a task is done, resend every task once, with that one completed and the next one in_progress. ' +
 			'To add work, include new tasks alongside the existing ones; to drop work, omit it. ' +
 			'Keep at most one task in_progress at a time. Pass an empty array to clear the list.',
 		inputSchema: jsonSchema<WriteTasksArgs>({
