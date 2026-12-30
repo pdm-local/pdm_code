@@ -89,9 +89,9 @@ function ensureFileExists(filePath: string): void {
 	}
 	if (!existsSync(filePath)) {
 		if (filePath.endsWith('.json')) {
-			writeFileSync(filePath, '{}\n', 'utf-8');
+			writeFileSync(filePath, '{}\n', {encoding: 'utf-8', mode: 0o600});
 		} else {
-			writeFileSync(filePath, '', 'utf-8');
+			writeFileSync(filePath, '', {encoding: 'utf-8', mode: 0o600});
 		}
 	}
 }

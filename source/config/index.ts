@@ -118,7 +118,7 @@ function createDefaultConfFile(filePath: string, fileName: string): void {
 			writeFileSync(
 				configFilePath, // nosemgrep
 				JSON.stringify(sampleConfig, null, 2),
-				'utf-8',
+				{encoding: 'utf-8', mode: 0o600},
 			);
 		}
 	} catch (error) {

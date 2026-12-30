@@ -463,12 +463,9 @@ export class LSPClient extends EventEmitter {
 					| JsonRpcResponse
 					| JsonRpcNotification;
 				this.handleMessage(message);
-			} catch (error) {
+			} catch {
 				// Skip malformed JSON messages but log for debugging
-				logger.debug(
-					{err: error, content: content.substring(0, 100)},
-					'Malformed JSON-RPC message',
-				);
+				logger.debug({length: content.length}, 'Malformed JSON-RPC message');
 			}
 		}
 	}

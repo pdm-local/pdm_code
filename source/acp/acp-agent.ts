@@ -196,7 +196,7 @@ export class AcpAgent implements Agent {
 			},
 		);
 		logger.info(
-			`ACP prompt: session=${params.sessionId} text=${userText.slice(0, 100)} images=${images.length}`,
+			`ACP prompt: session=${params.sessionId} characters=${userText.length} images=${images.length}`,
 		);
 
 		// Prepend active workspace context (e.g. the file focused in VS Code) so

@@ -360,7 +360,7 @@ export class TimelineManager {
 	private async ensureDir(): Promise<void> {
 		await this.pruneStaleSessions();
 		if (!existsSync(this.timelineDir)) {
-			await fs.mkdir(this.timelineDir, {recursive: true});
+			await fs.mkdir(this.timelineDir, {recursive: true, mode: 0o700});
 		}
 	}
 

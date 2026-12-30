@@ -47,5 +47,11 @@ export function addTrustedDirectory(directory: string): void {
 		normalized,
 	];
 	mkdirSync(getConfigPath(), {recursive: true});
-	writeFileSync(getUserPreferencesPath(), JSON.stringify(preferences, null, 2));
+	writeFileSync(
+		getUserPreferencesPath(),
+		JSON.stringify(preferences, null, 2),
+		{
+			mode: 0o600,
+		},
+	);
 }
