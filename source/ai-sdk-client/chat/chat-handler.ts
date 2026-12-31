@@ -45,10 +45,30 @@ import {
 	learnFromEffortError,
 	resolveReasoningEffort,
 } from './reasoning-effort.js';
+import {RepetitionGuard} from './repetition-guard.js';
 import {
 	createOnStepFinishHandler,
 	createPrepareStepHandler,
 } from './streaming-handler.js';
+
+// How often a request is sent again after the model got stuck repeating itself.
+const MAX_REPETITION_RETRIES = 2;
+const QUOTED_PASSAGE_CHARS = 300;
+
+class RepetitionError extends Error {}
+
+/** The history plus a note that the last try went in circles, and on what. */
+function withRepetitionNote(messages: Message[], passage: string): Message[] {
+	const note = `[Your last reply was stopped: it repeated the same passage over and over, starting with "${passage.trim().slice(0, QUOTED_PASSAGE_CHARS)}". Do not go through that again. Decide with what you know and take the next step now.]`;
+	const last = messages.at(-1);
+	// Some chat templates refuse two user messages in a row.
+	return last?.role === 'user'
+		? [
+				...messages.slice(0, -1),
+				{...last, content: `${last.content}\n\n${note}`},
+			]
+		: [...messages, {role: 'user', content: note}];
+}
 
 type SDKProviderOptions = Parameters<typeof streamText>[0]['providerOptions'];
 
@@ -66,6 +86,8 @@ export interface ChatHandlerParams {
 	privacySessionMapRef?: React.MutableRefObject<Record<string, string>>;
 	privacyEnabled?: boolean;
 	onPrivacyEvent?: (scrubbedDelta: number) => void;
+	/** Set by the handler itself when it sends a request again after a loop. */
+	repetitionRetry?: {count: number; original: Message[]};
 }
 
 /**
@@ -88,6 +110,7 @@ export async function handleChat(
 		privacySessionMapRef,
 		privacyEnabled,
 		onPrivacyEvent,
+		repetitionRetry = {count: 0, original: messages},
 	} = params;
 	const logger = getLogger();
 
@@ -236,6 +259,7 @@ export async function handleChat(
 				effort,
 			);
 
+			const loopAbort = new AbortController();
 			const result = streamText({
 				model,
 				...(finalSystemContent && !promptCaching
@@ -244,7 +268,9 @@ export async function handleChat(
 				...(promptCaching ? {allowSystemInMessages: true} : {}),
 				messages: modelMessages,
 				tools: aiTools,
-				abortSignal: signal,
+				abortSignal: signal
+					? AbortSignal.any([signal, loopAbort.signal])
+					: loopAbort.signal,
 				maxRetries,
 				stopWhen: stepCountIs(MAX_TOOL_STEPS),
 				onStepFinish: createOnStepFinishHandler(callbacks),
@@ -323,6 +349,9 @@ export async function handleChat(
 				flushBuffer();
 			};
 
+			const reasoningGuard = new RepetitionGuard();
+			const textGuard = new RepetitionGuard();
+			let repeated: string | null = null;
 			let lastYield = Date.now();
 			for await (const chunk of result.fullStream) {
 				switch (chunk.type) {
@@ -335,6 +364,7 @@ export async function handleChat(
 							isReasoning = true;
 						}
 						accumulatedReasoning += chunk.text;
+						repeated = reasoningGuard.add(chunk.text);
 						tokenBuffer += chunk.text;
 						if (!flushTimer) {
 							flushTimer = setTimeout(flushBuffer, FLUSH_INTERVAL_MS);
@@ -346,6 +376,7 @@ export async function handleChat(
 							isReasoning = false;
 						}
 						accumulatedText += chunk.text;
+						repeated = textGuard.add(chunk.text);
 						tokenBuffer += chunk.text;
 						if (!flushTimer) {
 							flushTimer = setTimeout(flushBuffer, FLUSH_INTERVAL_MS);
@@ -361,6 +392,7 @@ export async function handleChat(
 						flushPending();
 						break;
 				}
+				if (repeated) break;
 				// Periodically yield to the event loop so timers and Ink renders
 				// can run during long streaming responses (e.g. subagent execution)
 				const now = Date.now();
@@ -373,6 +405,30 @@ export async function handleChat(
 			// Safety net: flush any tokens still buffered if the stream ended
 			// without emitting a matching text-end / reasoning-end event.
 			flushPending();
+
+			if (repeated) {
+				loopAbort.abort();
+				logger.warn('Model stuck repeating itself, reply stopped', {
+					model: currentModel,
+					passageLength: repeated.length,
+					attempt: repetitionRetry.count + 1,
+					correlationId,
+				});
+				if (repetitionRetry.count >= MAX_REPETITION_RETRIES) {
+					throw new RepetitionError(
+						`${currentModel} kept repeating itself and was stopped ${repetitionRetry.count + 1} times. Try another model or thinking level (/effort).`,
+					);
+				}
+				callbacks.onRestart?.('The model was repeating itself, asking again');
+				return await handleChat({
+					...params,
+					messages: withRepetitionNote(repetitionRetry.original, repeated),
+					repetitionRetry: {
+						count: repetitionRetry.count + 1,
+						original: repetitionRetry.original,
+					},
+				});
+			}
 
 			// After streaming completes, collect final results.
 			// `result.usage` is the FINAL step's usage (not `totalUsage`, which
@@ -522,6 +578,8 @@ export async function handleChat(
 				},
 			};
 		} catch (error) {
+			if (error instanceof RepetitionError) throw error;
+
 			// Calculate performance metrics even for errors
 			const finalMetrics = endMetrics(metrics);
 

@@ -177,6 +177,17 @@ export async function runAcpConversation(
 		let streamedReasoning = '';
 
 		const callbacks: StreamCallbacks = {
+			onRestart: reason => {
+				// Text the editor already shows cannot be taken back.
+				streamedReasoning = '';
+				conn.sessionUpdate({
+					sessionId: session.sessionId,
+					update: {
+						sessionUpdate: 'agent_thought_chunk',
+						content: {type: 'text', text: `\n\n[${reason}]\n\n`},
+					},
+				});
+			},
 			onReasoningToken: (token: string) => {
 				// Leading whitespace renders to nothing but still opens a thought
 				// section, leaving a bare "Thought for 0s" bubble, so drop it.

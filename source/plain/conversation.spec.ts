@@ -489,6 +489,35 @@ test("does not nudge task-only plain work for a walkthrough", async (t) => {
 	t.false(nudge.includes("write_walkthrough"));
 });
 
+test("text of a reply that was started over is not in finalText", async (t) => {
+	const client = {
+		...makeFakeClient({responses: []}),
+		chat: async (_messages: Message[], _tools: unknown, callbacks: any) => {
+			callbacks.onReasoningToken?.("round and round ");
+			callbacks.onToken?.("again again again");
+			callbacks.onRestart?.("The model was repeating itself, asking again");
+			callbacks.onReasoningToken?.("Clear now.");
+			callbacks.onToken?.("Done.");
+			return {choices: [{message: {role: "assistant", content: "Done."}}]};
+		},
+	} as LLMClient;
+
+	const outcome = await runPlainConversation({
+		client,
+		toolManager: makeFakeToolManager({knownTools: new Set()}),
+		systemMessage: SYSTEM,
+		initialMessages: [USER],
+		developmentMode: "yolo",
+		nonInteractiveAlwaysAllow: [],
+		abortSignal: new AbortController().signal,
+		outputFormat: "json",
+	});
+
+	t.is(outcome.kind, "success");
+	t.is(outcome.finalText, "Done.");
+	t.is(outcome.reasoning, "Clear now.");
+});
+
 test("keeps the pre-nudge answer as plain JSON finalText", async (t) => {
 	let callCount = 0;
 	const client = {

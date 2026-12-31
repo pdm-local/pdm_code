@@ -220,6 +220,8 @@ export interface StreamCallbacks {
 	onReasoningToken?: (token: string) => void;
 	onToolCall?: (toolCall: ToolCall) => void;
 	onFinish?: () => void;
+	/** What was streamed so far is dropped and the reply starts over. */
+	onRestart?: (reason: string) => void;
 	onPrivacyEvent?: (scrubbedDelta: number) => void;
 }
 

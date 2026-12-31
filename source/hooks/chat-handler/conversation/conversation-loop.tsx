@@ -406,6 +406,13 @@ export const processAssistantResponse = async (
 				streamedReasoning += token;
 				setStreamingReasoning(streamedReasoning);
 			},
+			onRestart: reason => {
+				streamedContent = '';
+				streamedReasoning = '';
+				setStreamingReasoning('');
+				scheduleStreamFlush();
+				addToChatQueue(infoMsg(reason, 'reply-restarted'));
+			},
 			onPrivacyEvent,
 		},
 		signal: controller.signal,

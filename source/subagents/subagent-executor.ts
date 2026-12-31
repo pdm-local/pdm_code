@@ -532,6 +532,10 @@ export class SubagentExecutor {
 						? [{role: 'user', content: FINAL_TURN_INSTRUCTION}]
 						: [],
 					callbacks: {
+						onRestart: () => {
+							streamingText = '';
+							streamingReasoning = '';
+						},
 						onToken: token => {
 							totalTokens++;
 							streamingText += token;

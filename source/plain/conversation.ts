@@ -290,6 +290,17 @@ export async function runPlainConversation(
 						write(token);
 					}
 				},
+				onRestart: reason => {
+					accumulatedFinalText = finalTextBeforeTurn;
+					accumulatedReasoning = reasoningBeforeTurn;
+					streamedReasoning = '';
+					if (!isJson) {
+						if (reasoningPrinted || contentStarted) writeLine();
+						writeStatus(reason);
+					}
+					reasoningPrinted = false;
+					contentStarted = false;
+				},
 			},
 			signal: abortSignal,
 			modeOverrides,

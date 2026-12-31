@@ -637,3 +637,90 @@ test('handleChat keeps the system string for non-anthropic providers', async t =
 	t.is(prompt[0]?.providerOptions, undefined);
 	t.is(prompt[prompt.length - 1]?.providerOptions, undefined);
 });
+
+const LOOP = 'Let me read the rule again. It says eleven hours, so wait. ';
+
+// Streams one reply per request, in order; the last one repeats.
+function repliesModel(replies: Record<string, unknown>[][]) {
+	const requests: {prompt: unknown; signal?: AbortSignal}[] = [];
+	const model = {
+		specificationVersion: 'v3',
+		provider: 'test-provider',
+		modelId: 'test-model',
+		doStream: async (options: {prompt: unknown; abortSignal?: AbortSignal}) => {
+			const parts = replies[Math.min(requests.length, replies.length - 1)]!;
+			requests.push({prompt: options.prompt, signal: options.abortSignal});
+			return (
+				streamingModel(parts) as unknown as {doStream: () => Promise<unknown>}
+			).doStream();
+		},
+	} as unknown as LanguageModel;
+	return {model, requests};
+}
+
+const loopReply = (kind: 'reasoning' | 'text') => [
+	{type: `${kind}-start`, id: '0'},
+	...Array.from({length: 200}, () => ({
+		type: `${kind}-delta`,
+		id: '0',
+		delta: LOOP,
+	})),
+	{type: `${kind}-end`, id: '0'},
+];
+const goodReply = [
+	{type: 'text-start', id: '0'},
+	{type: 'text-delta', id: '0', delta: 'Done.'},
+	{type: 'text-end', id: '0'},
+];
+
+const askWith = (
+	model: LanguageModel,
+	messages: Message[],
+	restarts: string[] = [],
+) =>
+	handleChat({
+		model,
+		currentModel: 'test-model',
+		providerConfig: {
+			name: 'TestProvider',
+			type: 'openai',
+			models: ['test-model'],
+			config: {baseURL: 'https://api.test.com'},
+		},
+		messages,
+		tools: {},
+		callbacks: {onRestart: reason => restarts.push(reason)},
+		maxRetries: 0,
+	});
+
+for (const kind of ['reasoning', 'text'] as const) {
+	test(`a reply stuck repeating itself (${kind}) is stopped and asked again`, async t => {
+		const {model, requests} = repliesModel([loopReply(kind), goodReply]);
+		const restarts: string[] = [];
+		const messages: Message[] = [{role: 'user', content: 'Plan the shifts'}];
+		const result = await askWith(model, messages, restarts);
+
+		t.is(result.choices[0]?.message.content, 'Done.');
+		t.falsy(result.choices[0]?.message.reasoning);
+		t.is(restarts.length, 1);
+		t.true(requests[0]?.signal?.aborted);
+		const second = requests[1]?.prompt as {role: string}[];
+		t.deepEqual(
+			second.map(m => m.role),
+			['user'],
+		);
+		t.regex(JSON.stringify(second), /Plan the shifts.*repeated the same passage/);
+		t.is(messages[0]?.content, 'Plan the shifts');
+	});
+}
+
+test('a model that keeps repeating itself ends with a clear error', async t => {
+	const {model, requests} = repliesModel([loopReply('reasoning')]);
+	await t.throwsAsync(
+		askWith(model, [{role: 'user', content: 'Plan the shifts'}]),
+		{message: /test-model kept repeating itself and was stopped 3 times/},
+	);
+	t.is(requests.length, 3);
+	const last = JSON.stringify(requests[2]?.prompt);
+	t.is(last.split('repeated the same passage').length, 2);
+});
