@@ -29,6 +29,21 @@ test('leaves text alone that repeats too little, or only its pattern', t => {
 	t.is(findRepeatedPassage(''), null);
 });
 
+test('a very long passage counts from the third time', t => {
+	const long = varied(700);
+	t.true(long.length > 20_000 && long.length < 30_000);
+	t.is(findRepeatedPassage(long.repeat(2)), null);
+	t.is(findRepeatedPassage(long.repeat(3))?.length, long.length);
+
+	const guard = new RepetitionGuard();
+	const text = varied(900).slice(0, 30_000) + long.repeat(4);
+	let found: string | null = null;
+	for (let i = 0; i < text.length && !found; i += 9) {
+		found = guard.add(text.slice(i, i + 9));
+	}
+	t.is(found?.length, long.length);
+});
+
 test('the guard finds a loop in small pieces, soon after it starts', t => {
 	const guard = new RepetitionGuard();
 	const text = varied(200) + passage.repeat(100);

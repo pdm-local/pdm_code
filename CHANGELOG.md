@@ -2,7 +2,7 @@
 
 # 1.30.0
 
-- A model that gets stuck repeating the same passage is stopped and asked again, twice at most, then the turn ends with an error that says so. Before, it went on until the output limit or a timeout: in test runs one local model lost 40 minutes on 5 of 8 tasks this way. Passages count when they return word for word at least 5 times and fill at least 3,000 characters.
+- A model that gets stuck repeating the same passage is stopped and asked again, twice at most, then the turn ends with an error that says so. Before, it went on until the output limit or a timeout: in test runs one local model lost 40 minutes on 5 of 8 tasks this way, and a stronger one on 1 of 32. Passages count when they return word for word at least 5 times (3 times for passages from about 6,700 characters) and fill at least 3,000 characters.
 - `scripts/pdm-sandbox` deletes a project's temporary files when its last run ends (about 6 MB per project before), and `--list` shows the stored homes with their size and last use.
 - The log of a headless run says what each tool call does (the command or path), whether it worked, how long it took and, when it failed, why. A summary follows at the end: time, turns, tool calls, failed calls and tokens. Text written to files is left out, and passwords, tokens and keys in commands are masked where recognised. `--json` output is the same as before.
 - The model is no longer offered tools that cannot work. Headless runs leave out `write_walkthrough`, whose file is deleted when the run ends, and `lsp_get_diagnostics`, because they start no language server. On screen, `lsp_get_diagnostics` is left out when no language server is found and VS Code is not connected. In 46 headless test runs, 64 calls went to these two tools.
